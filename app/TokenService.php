@@ -52,10 +52,10 @@ final class TokenService
     public static function issueStaticToken(int $userId, ?array $actor = null): string
     {
         $user = self::staticTokenUser($userId);
-        $hadToken = !empty($user['static_token_hash']);
+        $hadToken = self::hasStaticToken($user);
         $token = 'sp_' . Util::randomToken();
-        DB::pdo()->prepare('UPDATE users SET static_token_hash = ? WHERE id = ?')
-            ->execute([password_hash($token, PASSWORD_DEFAULT), $userId]);
+        DB::pdo()->prepare('UPDATE users SET static_token_hmac = ?, static_token_hash = NULL WHERE id = ?')
+            ->execute([self::staticTokenDigest($token), $userId]);
         self::logStaticTokenEvent(
             $actor,
             $hadToken ? 'user.static_token.replace' : 'user.static_token.issue',
@@ -69,8 +69,8 @@ final class TokenService
     public static function revokeStaticToken(int $userId, ?array $actor = null): void
     {
         $user = self::staticTokenUser($userId);
-        $hadToken = !empty($user['static_token_hash']);
-        DB::pdo()->prepare('UPDATE users SET static_token_hash = NULL WHERE id = ?')->execute([$userId]);
+        $hadToken = self::hasStaticToken($user);
+        DB::pdo()->prepare('UPDATE users SET static_token_hmac = NULL, static_token_hash = NULL WHERE id = ?')->execute([$userId]);
         self::logStaticTokenEvent(
             $actor,
             'user.static_token.revoke',
@@ -82,7 +82,7 @@ final class TokenService
 
     private static function staticTokenUser(int $userId): ?array
     {
-        $stmt = DB::pdo()->prepare('SELECT id, login, static_token_hash FROM users WHERE id = ?');
+        $stmt = DB::pdo()->prepare('SELECT id, login, static_token_hash, static_token_hmac FROM users WHERE id = ?');
         $stmt->execute([$userId]);
         return $stmt->fetch() ?: null;
     }
@@ -130,18 +130,48 @@ final class TokenService
 
     public static function userByStaticToken(string $token): ?array
     {
-        if ($token === '') {
+        if ($token === '' || str_contains($token, "\0")) {
             return null;
         }
 
-        $stmt = DB::pdo()->query('SELECT * FROM users WHERE blocked = 0 AND static_token_hash IS NOT NULL');
-        foreach ($stmt->fetchAll() as $user) {
-            if ($user['static_token_hash'] && password_verify($token, $user['static_token_hash'])) {
-                return $user;
-            }
+        $pdo = DB::pdo();
+        $digest = self::staticTokenDigest($token);
+        $lookup = $pdo->prepare('SELECT * FROM users WHERE static_token_hmac = ? AND blocked = 0');
+        $lookup->execute([$digest]);
+        $user = $lookup->fetch();
+        $lookup->closeCursor();
+        if ($user) {
+            return $user;
         }
 
-        return null;
+        // Release the read cursor before the potentially expensive legacy checks.
+        $legacyUsers = $pdo->query('SELECT id, static_token_hash FROM users
+            WHERE blocked = 0 AND static_token_hmac IS NULL AND static_token_hash IS NOT NULL ORDER BY id')->fetchAll();
+        foreach ($legacyUsers as $candidate) {
+            if (!password_verify($token, $candidate['static_token_hash'])) {
+                continue;
+            }
+            // A concurrent replacement, revocation or block takes precedence.
+            $pdo->prepare('UPDATE users SET static_token_hmac = ?, static_token_hash = NULL
+                WHERE id = ? AND static_token_hash = ? AND static_token_hmac IS NULL AND blocked = 0')
+                ->execute([$digest, $candidate['id'], $candidate['static_token_hash']]);
+            break;
+        }
+
+        // Another request may have finished the migration after our first lookup.
+        $lookup->execute([$digest]);
+        return $lookup->fetch() ?: null;
+    }
+
+    public static function hasStaticToken(?array $user): bool
+    {
+        return !empty($user['static_token_hmac']) || !empty($user['static_token_hash']);
+    }
+
+    private static function staticTokenDigest(string $token): string
+    {
+        $key = hash_hkdf('sha256', (string)Config::get('app_secret'), 32, 'SesamePortal/static-token/v1');
+        return hash_hmac('sha256', $token, $key);
     }
 
     public static function today(): string

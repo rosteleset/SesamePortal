@@ -232,7 +232,7 @@ trait UsersApi
             'blocked' => (int)($user['blocked'] ?? 0) === 1,
             'hideArchive' => (int)($user['hide_archive'] ?? 0) === 1,
             'ptzAllowed' => (int)($user['ptz_allowed'] ?? 0) === 1,
-            'hasStaticToken' => !empty($user['static_token_hash']),
+            'hasStaticToken' => TokenService::hasStaticToken($user),
             'createdAt' => $user['created_at'] ?? null,
             'lastLoginAt' => $user['last_login_at'] ?? null,
         ];

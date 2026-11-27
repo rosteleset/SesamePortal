@@ -93,6 +93,8 @@ final class DB
         self::ensureIndex('video_walls', 'idx_video_walls_user', 'user_id');
 
         self::ensureColumn('users', 'admin_comment', 'TEXT');
+        self::ensureColumn('users', 'static_token_hmac', 'CHAR(64)');
+        self::ensureIndex('users', 'idx_users_static_token_hmac', 'static_token_hmac', true);
         self::ensureColumn('users', 'hide_archive', 'INTEGER NOT NULL DEFAULT 0');
         self::ensureColumn('users', 'ptz_allowed', 'INTEGER NOT NULL DEFAULT 0');
         self::ensureColumn('users', 'mosaic_columns', 'INTEGER NOT NULL DEFAULT 3');
@@ -671,12 +673,13 @@ final class DB
         $pdo->exec('ALTER TABLE ' . $table . ' ADD COLUMN ' . $column . ' ' . $definition);
     }
 
-    private static function ensureIndex(string $table, string $index, string $column): void
+    private static function ensureIndex(string $table, string $index, string $column, bool $unique = false): void
     {
         if (self::indexExists($table, $index)) {
             return;
         }
-        self::pdo()->exec("CREATE INDEX {$index} ON {$table}({$column})");
+        $kind = $unique ? 'UNIQUE INDEX' : 'INDEX';
+        self::pdo()->exec("CREATE {$kind} {$index} ON {$table}({$column})");
     }
 
     private static function columnExists(string $table, string $column): bool
