@@ -89,17 +89,20 @@ trait PortalApi
         self::apiJson(['error' => ['code' => $code, 'message' => $message] + $extra], $status);
     }
 
-    private static function apiUser(): ?array
+    private static function apiStaticToken(): ?string
     {
         $authorization = (string)($_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '');
         if (preg_match('/^Bearer\s+(.+)$/i', $authorization, $match)) {
-            return TokenService::userByStaticToken(trim($match[1]));
+            return trim($match[1]);
         }
         $headerToken = trim((string)($_SERVER['HTTP_X_PORTAL_TOKEN'] ?? $_SERVER['HTTP_X_API_TOKEN'] ?? ''));
-        if ($headerToken !== '') {
-            return TokenService::userByStaticToken($headerToken);
-        }
-        return Auth::user();
+        return $headerToken !== '' ? $headerToken : null;
+    }
+
+    private static function apiUser(): ?array
+    {
+        $token = self::apiStaticToken();
+        return $token === null ? Auth::user() : TokenService::userByStaticToken($token);
     }
 
     private static function apiRequireUser(): array
