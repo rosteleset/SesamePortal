@@ -20,7 +20,7 @@ trait AuthBackend
         $dailyUser = TokenService::userByDailyToken($token);
         $staticUser = $dailyUser === null ? TokenService::userByStaticToken($token) : null;
         $user = $dailyUser ?? $staticUser;
-        if (!$user || $cameraName === '') {
+        if (!$user || $cameraName === '' || !PlaybackIpRanges::allows($user['playback_ip_ranges'], $_GET['ip'] ?? null)) {
             http_response_code(403);
             echo "denied\n";
             return;

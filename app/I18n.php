@@ -1504,6 +1504,26 @@ final class I18n
         }
 
         foreach ([
+            'ru' => ['Разрешённые IP для просмотра (IP или CIDR)', 'Укажите IP-адреса или сети в формате CIDR'],
+            'en' => ['Allowed playback IPs (IP or CIDR)', 'Enter IP addresses or CIDR networks'],
+            'de' => ['Erlaubte IPs für die Wiedergabe (IP oder CIDR)', 'IP-Adressen oder CIDR-Netze eingeben'],
+            'fr' => ['IP autorisées pour la lecture (IP ou CIDR)', 'Saisissez des adresses IP ou des réseaux CIDR'],
+            'es' => ['IP permitidas para reproducción (IP o CIDR)', 'Introduzca direcciones IP o redes CIDR'],
+            'it' => ['IP consentiti per la riproduzione (IP o CIDR)', 'Inserire indirizzi IP o reti CIDR'],
+            'pt' => ['IPs permitidos para reprodução (IP ou CIDR)', 'Introduza endereços IP ou redes CIDR'],
+            'bg' => ['Разрешени IP адреси за гледане (IP или CIDR)', 'Въведете IP адреси или мрежи в CIDR формат'],
+            'pl' => ['Dozwolone adresy do odtwarzania (IP lub CIDR)', 'Podaj adresy IP lub sieci CIDR'],
+            'zh' => ['允许播放的 IP（IP 或 CIDR）', '请输入 IP 地址或 CIDR 网段'],
+            'ja' => ['再生を許可する IP（IP または CIDR）', 'IP アドレスまたは CIDR ネットワークを入力してください'],
+            'ko' => ['재생 허용 IP (IP 또는 CIDR)', 'IP 주소 또는 CIDR 네트워크를 입력하세요'],
+            'ar' => ['عناوين IP المسموح لها بالمشاهدة (IP أو CIDR)', 'أدخل عناوين IP أو شبكات بصيغة CIDR'],
+            'hy' => ['Դիտման թույլատրելի IP հասցեներ (IP կամ CIDR)', 'Մուտքագրեք IP հասցեներ կամ CIDR ենթացանցեր'],
+        ] as $locale => [$label, $error]) {
+            $messages[$locale]['users.playbackIpRanges'] = $label;
+            $messages[$locale]['users.invalidPlaybackIpRanges'] = $error;
+        }
+
+        foreach ([
             'ru' => 'Разрешить PTZ', 'en' => 'Allow PTZ', 'de' => 'PTZ erlauben',
             'fr' => 'Autoriser PTZ', 'es' => 'Permitir PTZ', 'it' => 'Consenti PTZ',
             'pt' => 'Permitir PTZ', 'bg' => 'Разрешаване на PTZ', 'pl' => 'Zezwól na PTZ',

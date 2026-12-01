@@ -115,6 +115,23 @@ foreach (['player', 'hls', 'webrtc', ''] as $proto) {
 }
 
 $pdo->exec('UPDATE users SET hide_archive = 1 WHERE id = 2');
+$rules = SesamePortal\PlaybackIpRanges::normalize("192.0.2.128/25, 2001:db8::/127\n198.51.100.3");
+$pdo->prepare('UPDATE users SET playback_ip_ranges = ? WHERE id = 2')->execute([$rules]);
+foreach (['sp_viewer', 'daily-viewer'] as $token) {
+    foreach (['192.0.2.128', '192.0.2.255', '2001:db8::1', '198.51.100.3'] as $ip) {
+        allowedPtz(['token' => $token, 'ip' => $ip], '2');
+    }
+    foreach (['192.0.2.127', '2001:db8::2', '198.51.100.4', 'unknown', ['192.0.2.128']] as $ip) {
+        deniedPtz(['token' => $token, 'ip' => $ip]);
+    }
+    deniedPtz(['token' => $token, 'qs' => 'ip=192.0.2.128']);
+}
+foreach (['10.0.0.1/33', '::1/129', '192.0.2.0/-1', '127.1', ',', null] as $invalid) {
+    check(SesamePortal\PlaybackIpRanges::normalize($invalid) === null, 'Reject invalid policy input');
+}
+check(SesamePortal\PlaybackIpRanges::allows('::/0', '2001:db8::2'), 'IPv6 /0');
+check(!SesamePortal\PlaybackIpRanges::allows('::/0', '192.0.2.128'), 'IPv6 /0 excludes IPv4');
+$pdo->exec("UPDATE users SET playback_ip_ranges = '' WHERE id = 2");
 $pdo->exec('UPDATE users SET ptz_allowed = 0 WHERE id = 2');
 $payload = allowedPtz(['token' => 'daily-viewer'], '2', false);
 check(($payload['allowed_dvr_ranges'] ?? null) === [], 'PTZ denial preserves archive restriction');

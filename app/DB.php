@@ -95,6 +95,7 @@ final class DB
         self::ensureColumn('users', 'admin_comment', 'TEXT');
         self::ensureColumn('users', 'hide_archive', 'INTEGER NOT NULL DEFAULT 0');
         self::ensureColumn('users', 'ptz_allowed', 'INTEGER NOT NULL DEFAULT 0');
+        self::ensureColumn('users', 'playback_ip_ranges', 'TEXT');
         self::ensureColumn('users', 'mosaic_columns', 'INTEGER NOT NULL DEFAULT 3');
         self::ensureColumn('users', 'mosaic_preview_refresh', 'VARCHAR(16)');
         self::ensureColumn('portal_groups', 'parent_group_id', self::driver() === 'mysql' ? 'BIGINT NULL' : 'INTEGER');

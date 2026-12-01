@@ -81,6 +81,12 @@ trait UsersApi
         $password = (string)($input['password'] ?? '');
         $role = ($input['role'] ?? ($current['role'] ?? 'user')) === 'admin' ? 'admin' : 'user';
         $blocked = self::apiBlockedValue($input, $current);
+        $ipRanges = PlaybackIpRanges::normalize(array_key_exists('playbackIpRanges', $input)
+            ? $input['playbackIpRanges'] : ($current['playback_ip_ranges'] ?? ''));
+        if ($ipRanges === null) {
+            self::apiError(422, 'validation_failed', 'playbackIpRanges must contain IP addresses or CIDR networks');
+            return;
+        }
         $hideArchive =
             array_key_exists('hideArchive', $input) || array_key_exists('hide_archive', $input)
                 ? (self::apiBool($input['hideArchive'] ?? $input['hide_archive']) ? 1 : 0)
@@ -123,15 +129,15 @@ trait UsersApi
                         self::apiError(422, 'validation_failed', 'password must be at least 6 characters');
                         return;
                     }
-                    $pdo->prepare('UPDATE users SET login=?, password_hash=?, role=?, blocked=?, hide_archive=?, ptz_allowed=?, admin_comment=? WHERE id=?')
-                        ->execute([$login, password_hash($password, PASSWORD_DEFAULT), $role, $blocked, $hideArchive, $ptzAllowed, $adminComment, $id]);
+                    $pdo->prepare('UPDATE users SET login=?, password_hash=?, role=?, blocked=?, hide_archive=?, ptz_allowed=?, playback_ip_ranges=?, admin_comment=? WHERE id=?')
+                        ->execute([$login, password_hash($password, PASSWORD_DEFAULT), $role, $blocked, $hideArchive, $ptzAllowed, $ipRanges, $adminComment, $id]);
                 } else {
-                    $pdo->prepare('UPDATE users SET login=?, role=?, blocked=?, hide_archive=?, ptz_allowed=?, admin_comment=? WHERE id=?')
-                        ->execute([$login, $role, $blocked, $hideArchive, $ptzAllowed, $adminComment, $id]);
+                    $pdo->prepare('UPDATE users SET login=?, role=?, blocked=?, hide_archive=?, ptz_allowed=?, playback_ip_ranges=?, admin_comment=? WHERE id=?')
+                        ->execute([$login, $role, $blocked, $hideArchive, $ptzAllowed, $ipRanges, $adminComment, $id]);
                 }
             } else {
-                $pdo->prepare('INSERT INTO users(login, password_hash, role, blocked, hide_archive, ptz_allowed, admin_comment, daily_token, daily_token_date, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-                    ->execute([$login, password_hash($password, PASSWORD_DEFAULT), $role, $blocked, $hideArchive, $ptzAllowed, $adminComment, Util::randomToken(), TokenService::today(), Util::now()]);
+                $pdo->prepare('INSERT INTO users(login, password_hash, role, blocked, hide_archive, ptz_allowed, playback_ip_ranges, admin_comment, daily_token, daily_token_date, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+                    ->execute([$login, password_hash($password, PASSWORD_DEFAULT), $role, $blocked, $hideArchive, $ptzAllowed, $ipRanges, $adminComment, Util::randomToken(), TokenService::today(), Util::now()]);
                 $id = DB::lastInsertId('users');
             }
             if ($blocked || $password !== '') {
@@ -237,6 +243,7 @@ trait UsersApi
             'lastLoginAt' => $user['last_login_at'] ?? null,
         ];
         if ($includeAdminComment) {
+            $row['playbackIpRanges'] = (string)($user['playback_ip_ranges'] ?? '');
             $row['adminComment'] = (string)($user['admin_comment'] ?? '');
         }
         if ($detailed) {

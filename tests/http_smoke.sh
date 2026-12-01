@@ -1396,7 +1396,14 @@ hidden_ptz="$(
     "http://127.0.0.1:$PORT/api/sesamedvr/auth?token=NonAvailable&qs=$plain_qs&name=smoke-cam&proto=ptz&dvr=false"
 )"
 printf "%s" "$hidden_ptz" | php -r '$d=json_decode(stream_get_contents(STDIN), true); exit(($d["ptz_allowed"] ?? null) === false && ($d["user_id"] ?? null) === "2" && ($d["allowed_dvr_ranges"] ?? null) === [] ? 0 : 1);'
-ptz_user="$(curl -fsS -b "$COOKIE_JAR" -X PATCH -H 'Content-Type: application/json' -d '{"ptzAllowed":true}' "http://127.0.0.1:$PORT/api/portal/v1/users/2")"
+user_url="http://127.0.0.1:$PORT/api/portal/v1/users/2"
+playback_url="http://127.0.0.1:$PORT/api/sesamedvr/auth?token=sp_smoke_user_token&name=smoke-cam"
+curl -fsS -b "$COOKIE_JAR" -X PATCH -H 'Content-Type: application/json' -d '{"playbackIpRanges":"192.0.2.0/24"}' "$user_url" >/dev/null
+test "$(curl -s -o /dev/null -w '%{http_code}' -b "$COOKIE_JAR" -X PATCH -H 'Content-Type: application/json' -d '{"playbackIpRanges":"invalid"}' "$user_url")" = 422
+curl -fsS -b "$COOKIE_JAR" -X PATCH -H 'Content-Type: application/json' -d '{"adminComment":"keep IP ranges"}' "$user_url" >/dev/null
+test "$(curl -s -o /dev/null -w '%{http_code}' "$playback_url&ip=192.0.2.10")" = 200
+test "$(curl -s -o /dev/null -w '%{http_code}' "$playback_url&ip=198.51.100.10")" = 403
+ptz_user="$(curl -fsS -b "$COOKIE_JAR" -X PATCH -H 'Content-Type: application/json' -d '{"ptzAllowed":true,"playbackIpRanges":""}' "$user_url")"
 printf "%s" "$ptz_user" | grep -q '"ptzAllowed": true'
 ptz_preserved="$(curl -fsS -b "$COOKIE_JAR" -X PATCH -H 'Content-Type: application/json' -d '{"adminComment":"ptz fixture"}' "http://127.0.0.1:$PORT/api/portal/v1/users/2")"
 printf "%s" "$ptz_preserved" | grep -q '"ptzAllowed": true'
