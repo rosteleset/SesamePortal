@@ -57,13 +57,15 @@ foreach ($workers as [$p, $pipes]) {
 }
 expectSession($wins === 1 && $losses === 1, 'Exactly one concurrent login admitted');
 
-function playbackStatus(string $token, string $ip, string $proto='hls', array $capabilities=['protected_segments'=>'1','supports_session_recheck'=>'1']): int {
+function playbackResponse(string $token, string $ip, string $proto, array $capabilities): array {
     $_GET = ['name'=>'cam','ip'=>$ip,'token'=>$token,'proto'=>$proto] + $capabilities;
     http_response_code(200);
     ob_start();
     (new ReflectionMethod(App::class,'authBackend'))->invoke(null);
-    ob_end_clean();
-    return http_response_code();
+    return [http_response_code(), trim(ob_get_clean())];
+}
+function playbackStatus(string $token, string $ip, string $proto='hls', array $capabilities=['protected_segments'=>'1','supports_session_recheck'=>'1']): int {
+    return playbackResponse($token, $ip, $proto, $capabilities)[0];
 }
 expectSession(playbackStatus($winner, '192.0.2.5') === 200, 'Incumbent still plays');
 expectSession(playbackStatus($winner, '192.0.2.5','hls',[]) === 403, 'Restricted HLS requires protected segments');
@@ -87,10 +89,27 @@ expectSession(playbackStatus($winner, '192.0.2.1') === 403, 'Logout revokes the 
 expectSession(Auth::login('user','test-only-password'), 'Slot released on logout');
 $first = Auth::user()['playback_token'];
 $pdo->exec('UPDATE users SET max_sessions=0');
+foreach (['webrtc','rtsp'] as $protocol) {
+    // IP-only and session-limit-only policies must each fail closed on their own.
+    expectSession(playbackResponse($first, '192.0.2.1', $protocol, []) === [403, 'session_recheck_required'], 'IP-only policy requires a renewable grant');
+}
+$pdo->exec("UPDATE users SET playback_ip_ranges=''");
+foreach (['webrtc','rtsp'] as $protocol) {
+    foreach ([[], ['supports_session_recheck'=>'0']] as $legacy) {
+        expectSession(playbackResponse($first, '192.0.2.1', $protocol, $legacy) === [200, 'ok'], 'Old DVR accepts the session token with a plain grant');
+    }
+    expectSession(playbackResponse($first, '192.0.2.1', $protocol, ['supports_session_recheck'=>'1']) === [200, '{"session_recheck":true}'], 'Capable DVR must still renew unrestricted browser sessions');
+    expectSession(playbackStatus($winner, '192.0.2.1', $protocol, []) === 403, 'Old DVR cannot start a session with a logged-out token');
+    expectSession(playbackStatus($first, '192.0.2.1', $protocol, ['supports_session_recheck'=>'invalid']) === 403, 'Malformed capability is not a legacy grant');
+}
+expectSession(playbackStatus($first, '192.0.2.1', 'hls', []) === 200, 'Unrestricted HLS remains compatible');
 $user = $pdo->query('SELECT * FROM users')->fetch();
 [$second] = PortalSessions::admit($user, null, false, null);
 expectSession($second && $first !== $second && count(PortalSessions::activeFor(1)) === 2, 'Unlimited sessions get distinct tokens');
 $pdo->exec('UPDATE users SET max_sessions=1');
+foreach (['webrtc','rtsp'] as $protocol) {
+    expectSession(playbackResponse($first, '192.0.2.1', $protocol, []) === [403, 'session_recheck_required'], 'Session cap alone requires a renewable grant');
+}
 expectSession(PortalSessions::lookup($first) && PortalSessions::lookup($second), 'Lowering cap does not evict');
 $pdo->exec('UPDATE portal_sessions SET last_seen=0');
 expectSession(!PortalSessions::lookup($second) && Auth::login('user','test-only-password',true), 'Idle slots expire');

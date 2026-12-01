@@ -756,6 +756,17 @@ printf "%s" "$preview_headers" | grep -E -q '^HTTP/[0-9.]+ 302'
 printf "%s" "$preview_headers" | grep -F -q "Location: https://dvr.example.invalid/smoke-cam/preview.mp4?token="
 printf "%s" "$preview_headers" | grep -F -q "_=smoke"
 printf "%s" "$preview_headers" | grep -F -q "Cache-Control: no-store"
+session_token="$(sed -nE 's#^Location: .*\?token=(ps1_[0-9a-f]{64}).*#\1#p' <<<"$preview_headers")"
+test -n "$session_token"
+for proto in webrtc rtsp; do
+  callback="http://127.0.0.1:$PORT/api/sesamedvr/auth?name=smoke-cam&token=$session_token&proto=$proto"
+  body="$(curl -fsS -D "$STATE_DIR/grant.headers" "$callback")"
+  test "$body" = ok
+  if grep -iq '^X-Sesame-Session-Recheck:' "$STATE_DIR/grant.headers"; then exit 1; fi
+  body="$(curl -fsS -D "$STATE_DIR/grant.headers" "$callback&supports_session_recheck=1")"
+  test "$body" = '{"session_recheck":true}'
+  grep -iq '^X-Sesame-Session-Recheck: 1' "$STATE_DIR/grant.headers"
+done
 printf "%s" "$mosaic_page" | grep -q "group-filter"
 printf "%s" "$mosaic_page" | grep -q "group-tree-picker"
 printf "%s" "$mosaic_page" | grep -q "data-group-tree-toggle"
