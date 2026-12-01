@@ -55,8 +55,11 @@ trait AuthBackend
             return;
         }
 
-        $lease = in_array($proto, ['webrtc', 'rtsp'], true) && ($session || $restricted) && ($_GET['action'] ?? '') !== 'publish';
-        if ($lease && ($_GET['supports_session_recheck'] ?? '') !== '1') {
+        $checkDuringPlayback = in_array($proto, ['webrtc', 'rtsp'], true) && ($session || $restricted) && ($_GET['action'] ?? '') !== 'publish';
+        $support = $_GET['supports_session_recheck'] ?? null;
+        $lease = $checkDuringPlayback && $support === '1';
+        // Legacy DVRs pass the opaque token through but only ask once. Never downgrade a restricted user.
+        if ($checkDuringPlayback && !$lease && ($restricted || !in_array($support, [null, '0'], true))) {
             http_response_code(403);
             echo "session_recheck_required\n";
             return;
