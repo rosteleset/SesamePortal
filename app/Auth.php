@@ -10,6 +10,7 @@ final class Auth
     // Browser cookie retention is bounded; renew it during use. The server-side
     // device credential has no time limit and remains valid until revoked.
     private const COOKIE_LIFETIME = 400 * 86400;
+    public static ?string $denial = null;
 
     public static function start(): void
     {
@@ -38,16 +39,27 @@ final class Auth
         $stmt = DB::pdo()->prepare('SELECT * FROM users WHERE id = ? AND blocked = 0');
         $stmt->execute([$id]);
         $user = $stmt->fetch() ?: null;
+        $stmt->closeCursor();
         if (!$user || (isset($_SESSION['auth_fingerprint'])
             && !hash_equals($_SESSION['auth_fingerprint'], self::fingerprint($user)))) {
+            PortalSessions::close($_SESSION['playback_token'] ?? null);
+            unset($_SESSION['playback_token']);
             self::forgetDevice();
             unset($_SESSION['user_id'], $_SESSION['auth_fingerprint']);
+            return null;
+        }
+        if (!PortalSessions::allowsPortal($user)) {
+            self::$denial = 'ip';
             return null;
         }
         if (isset($_SESSION['remember_token_hash'])) {
             $token = DB::pdo()->prepare('SELECT token_hash FROM remembered_logins WHERE token_hash = ? AND user_id = ?');
             $token->execute([$_SESSION['remember_token_hash'], $id]);
-            if (!$token->fetchColumn() || !self::rememberEnabled()) {
+            $knownDevice = $token->fetchColumn();
+            $token->closeCursor();
+            if (!$knownDevice || !self::rememberEnabled()) {
+                PortalSessions::close($_SESSION['playback_token'] ?? null);
+                unset($_SESSION['playback_token']);
                 self::forgetDevice();
                 unset($_SESSION['user_id'], $_SESSION['auth_fingerprint']);
                 return null;
@@ -55,11 +67,25 @@ final class Auth
             self::refreshRememberCookie();
         }
         $_SESSION['auth_fingerprint'] = self::fingerprint($user);
-        if ($user) {
-            TokenService::ensureUserTokens((int)$user['id']);
-            $stmt->execute([$id]);
-            $user = $stmt->fetch() ?: null;
+        if (!isset($_SESSION['playback_token'])) {
+            // Existing PHP sessions on upgrade and restored remember cookies use normal admission.
+            $remember = isset($_SESSION['remember_token_hash']) && self::rememberHash() === $_SESSION['remember_token_hash']
+                ? $_COOKIE[self::REMEMBER_COOKIE] : null;
+            [$token, self::$denial] = PortalSessions::admit($user, $remember, false, null);
+            if ($token === null) {
+                unset($_SESSION['user_id'], $_SESSION['auth_fingerprint']);
+                return null;
+            }
+            $_SESSION['playback_token'] = $token;
+        } else {
+            $live = PortalSessions::lookup($_SESSION['playback_token']);
+            if (!$live || (int)$live['id'] !== (int)$id) {
+                unset($_SESSION['user_id'], $_SESSION['auth_fingerprint'], $_SESSION['playback_token']);
+                return null;
+            }
+            PortalSessions::touch($_SESSION['playback_token'], (int)$live['session_last_seen']);
         }
+        $user['playback_token'] = $_SESSION['playback_token'];
         return $user;
     }
 
@@ -67,6 +93,10 @@ final class Auth
     {
         $user = self::user();
         if (!$user) {
+            if (self::$denial === 'ip') {
+                http_response_code(403);
+                exit('Forbidden');
+            }
             Util::redirect('/login');
         }
         return $user;
@@ -85,27 +115,33 @@ final class Auth
 
     public static function login(string $login, string $password, bool $remember = false): bool
     {
+        self::$denial = null;
         $stmt = DB::pdo()->prepare('SELECT * FROM users WHERE login = ? AND blocked = 0');
         $stmt->execute([$login]);
         $user = $stmt->fetch();
+        $stmt->closeCursor();
         if (!$user || !password_verify($password, $user['password_hash'])) {
             Audit::logForUser($user['id'] ?? null, 'auth.login_failed', 'login=' . Audit::cleanValue($login) . ' ip=' . Audit::clientIp());
             return false;
         }
 
         self::start();
+        $secret = $remember && self::rememberEnabled() ? bin2hex(random_bytes(32)) : null;
+        [$playback, self::$denial] = PortalSessions::admit($user, $secret, true, $_SESSION['playback_token'] ?? null);
+        if ($playback === null) {
+            Audit::logForUser((int)$user['id'], 'auth.login_denied', 'reason=' . self::$denial);
+            return false;
+        }
+        PortalSessions::close($_SESSION['playback_token'] ?? null);
         self::forgetDevice();
         session_regenerate_id(true);
+        $_SESSION['playback_token'] = $playback;
         $_SESSION['user_id'] = (int)$user['id'];
         $_SESSION['auth_fingerprint'] = self::fingerprint($user);
         unset($_SESSION['csrf']);
-        if ($remember && self::rememberEnabled()) {
-            $token = bin2hex(random_bytes(32));
-            $hash = hash('sha256', $token);
-            DB::pdo()->prepare('INSERT INTO remembered_logins(token_hash, user_id, credential_hash, created_at) VALUES(?, ?, ?, ?)')
-                ->execute([$hash, $user['id'], self::fingerprint($user), time()]);
-            $_SESSION['remember_token_hash'] = $hash;
-            $_COOKIE[self::REMEMBER_COOKIE] = $token;
+        if ($secret !== null) {
+            $_SESSION['remember_token_hash'] = hash('sha256', $secret);
+            $_COOKIE[self::REMEMBER_COOKIE] = $secret;
             self::refreshRememberCookie();
         }
         TokenService::ensureUserTokens((int)$user['id']);
@@ -117,6 +153,7 @@ final class Auth
     public static function logout(): void
     {
         self::start();
+        PortalSessions::close($_SESSION['playback_token'] ?? null);
         self::forgetDevice();
         $_SESSION = [];
         setcookie(session_name(), '', self::cookieOptions(time() - 3600));
@@ -130,6 +167,7 @@ final class Auth
 
     public static function revokeRememberedLogins(int $userId): void
     {
+        DB::pdo()->prepare('DELETE FROM portal_sessions WHERE user_id = ?')->execute([$userId]);
         DB::pdo()->prepare('DELETE FROM remembered_logins WHERE user_id = ?')->execute([$userId]);
     }
 
@@ -141,7 +179,7 @@ final class Auth
         return ['expires' => $expires, 'path' => '/', 'secure' => $secure, 'httponly' => true, 'samesite' => 'Lax'];
     }
 
-    private static function fingerprint(array $user): string
+    public static function fingerprint(array $user): string
     {
         return hash_hmac('sha256', (string)$user['password_hash'], (string)Config::get('app_secret'));
     }

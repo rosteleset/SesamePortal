@@ -89,17 +89,27 @@ trait PortalApi
         self::apiJson(['error' => ['code' => $code, 'message' => $message] + $extra], $status);
     }
 
-    private static function apiUser(): ?array
+    private static function apiStaticToken(): ?string
     {
         $authorization = (string)($_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '');
         if (preg_match('/^Bearer\s+(.+)$/i', $authorization, $match)) {
-            return TokenService::userByStaticToken(trim($match[1]));
+            return trim($match[1]);
         }
         $headerToken = trim((string)($_SERVER['HTTP_X_PORTAL_TOKEN'] ?? $_SERVER['HTTP_X_API_TOKEN'] ?? ''));
-        if ($headerToken !== '') {
-            return TokenService::userByStaticToken($headerToken);
+        return $headerToken !== '' ? $headerToken : null;
+    }
+
+    private static function apiUser(): ?array
+    {
+        $token = self::apiStaticToken();
+        if ($token === null) {
+            $user = Auth::user();
+            if (!$user && Auth::$denial === 'ip') self::apiError(403, 'ip_denied', 'IP address is not allowed');
+            return $user;
         }
-        return Auth::user();
+        $user = TokenService::userByStaticToken($token);
+        if ($user && !PortalSessions::allowsPortal($user)) self::apiError(403, 'ip_denied', 'IP address is not allowed');
+        return $user;
     }
 
     private static function apiRequireUser(): array

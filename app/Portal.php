@@ -47,6 +47,7 @@ require_once __DIR__ . '/Pages/AuditPages.php';
 require_once __DIR__ . '/Pages/ViewerPages.php';
 require_once __DIR__ . '/AuthBackend.php';
 require_once __DIR__ . '/PlaybackIpRanges.php';
+require_once __DIR__ . '/PortalSessions.php';
 require_once __DIR__ . '/Ui/LayoutUi.php';
 require_once __DIR__ . '/Ui/GroupTreeUi.php';
 require_once __DIR__ . '/Support/ListQueries.php';

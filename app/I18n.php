@@ -1504,23 +1504,26 @@ final class I18n
         }
 
         foreach ([
-            'ru' => ['Разрешённые IP для просмотра (IP или CIDR)', 'Укажите IP-адреса или сети в формате CIDR'],
-            'en' => ['Allowed playback IPs (IP or CIDR)', 'Enter IP addresses or CIDR networks'],
-            'de' => ['Erlaubte IPs für die Wiedergabe (IP oder CIDR)', 'IP-Adressen oder CIDR-Netze eingeben'],
-            'fr' => ['IP autorisées pour la lecture (IP ou CIDR)', 'Saisissez des adresses IP ou des réseaux CIDR'],
-            'es' => ['IP permitidas para reproducción (IP o CIDR)', 'Introduzca direcciones IP o redes CIDR'],
-            'it' => ['IP consentiti per la riproduzione (IP o CIDR)', 'Inserire indirizzi IP o reti CIDR'],
-            'pt' => ['IPs permitidos para reprodução (IP ou CIDR)', 'Introduza endereços IP ou redes CIDR'],
-            'bg' => ['Разрешени IP адреси за гледане (IP или CIDR)', 'Въведете IP адреси или мрежи в CIDR формат'],
-            'pl' => ['Dozwolone adresy do odtwarzania (IP lub CIDR)', 'Podaj adresy IP lub sieci CIDR'],
-            'zh' => ['允许播放的 IP（IP 或 CIDR）', '请输入 IP 地址或 CIDR 网段'],
-            'ja' => ['再生を許可する IP（IP または CIDR）', 'IP アドレスまたは CIDR ネットワークを入力してください'],
-            'ko' => ['재생 허용 IP (IP 또는 CIDR)', 'IP 주소 또는 CIDR 네트워크를 입력하세요'],
-            'ar' => ['عناوين IP المسموح لها بالمشاهدة (IP أو CIDR)', 'أدخل عناوين IP أو شبكات بصيغة CIDR'],
-            'hy' => ['Դիտման թույլատրելի IP հասցեներ (IP կամ CIDR)', 'Մուտքագրեք IP հասցեներ կամ CIDR ենթացանցեր'],
-        ] as $locale => [$label, $error]) {
+            'ru' => ['Разрешённые IP портала и потоков (IP/CIDR)', 'Укажите IP-адреса или сети в формате CIDR', 'Лимит активных сессий (0 = без ограничений)', 'Лимит должен быть целым числом не меньше нуля', 'Достигнут лимит сессий. Завершите вход на другом устройстве.'],
+            'en' => ['Allowed portal and playback IPs (IP/CIDR)', 'Enter IP addresses or CIDR networks', 'Concurrent sessions (0 = unlimited)', 'Enter a non-negative whole number', 'Session limit reached. Sign out on another device.'],
+            'de' => ['Erlaubte IPs für Portal und Streams (IP/CIDR)', 'IP-Adressen oder CIDR-Netze eingeben', 'Gleichzeitige Sitzungen (0 = unbegrenzt)', 'Eine nichtnegative ganze Zahl eingeben', 'Sitzungslimit erreicht. Melden Sie sich auf einem anderen Gerät ab.'],
+            'fr' => ['IP autorisées pour le portail et les flux (IP/CIDR)', 'Saisissez des adresses IP ou des réseaux CIDR', 'Sessions simultanées (0 = illimité)', 'Saisissez un entier positif ou nul', 'Limite de sessions atteinte. Déconnectez un autre appareil.'],
+            'es' => ['IP permitidas para el portal y los flujos (IP/CIDR)', 'Introduzca direcciones IP o redes CIDR', 'Sesiones simultáneas (0 = sin límite)', 'Introduzca un entero no negativo', 'Límite de sesiones alcanzado. Cierre sesión en otro dispositivo.'],
+            'it' => ['IP consentiti per portale e flussi (IP/CIDR)', 'Inserire indirizzi IP o reti CIDR', 'Sessioni simultanee (0 = illimitate)', 'Inserire un intero non negativo', 'Limite di sessioni raggiunto. Disconnettersi da un altro dispositivo.'],
+            'pt' => ['IPs permitidos para o portal e os fluxos (IP/CIDR)', 'Introduza endereços IP ou redes CIDR', 'Sessões simultâneas (0 = sem limite)', 'Introduza um inteiro não negativo', 'Limite de sessões atingido. Saia noutro dispositivo.'],
+            'bg' => ['Разрешени IP адреси за портала и потоците (IP/CIDR)', 'Въведете IP адреси или мрежи в CIDR формат', 'Едновременни сесии (0 = без лимит)', 'Въведете неотрицателно цяло число', 'Достигнат е лимитът на сесиите. Излезте от друго устройство.'],
+            'pl' => ['Dozwolone adresy IP portalu i strumieni (IP/CIDR)', 'Podaj adresy IP lub sieci CIDR', 'Jednoczesne sesje (0 = bez limitu)', 'Podaj nieujemną liczbę całkowitą', 'Osiągnięto limit sesji. Wyloguj się na innym urządzeniu.'],
+            'zh' => ['允许访问门户和视频流的 IP (IP/CIDR)', '请输入 IP 地址或 CIDR 网段', '并发会话数（0 表示不限）', '请输入非负整数', '已达到会话上限。请先在其他设备上退出。'],
+            'ja' => ['ポータルとストリームの許可 IP (IP/CIDR)', 'IP アドレスまたは CIDR ネットワークを入力してください', '同時セッション数（0 は無制限）', '0 以上の整数を入力してください', 'セッション数の上限です。別の端末からログアウトしてください。'],
+            'ko' => ['포털 및 스트림 허용 IP (IP/CIDR)', 'IP 주소 또는 CIDR 네트워크를 입력하세요', '동시 세션 수 (0 = 무제한)', '0 이상의 정수를 입력하세요', '세션 한도에 도달했습니다. 다른 기기에서 로그아웃하세요.'],
+            'ar' => ['عناوين IP المسموح بها للبوابة والبث (IP/CIDR)', 'أدخل عناوين IP أو شبكات بصيغة CIDR', 'الجلسات المتزامنة (0 = بلا حد)', 'أدخل عددا صحيحا غير سالب', 'تم بلوغ حد الجلسات. سجل الخروج من جهاز آخر.'],
+            'hy' => ['Պորտալի և հոսքերի թույլատրելի IP հասցեներ (IP/CIDR)', 'Մուտքագրեք IP հասցեներ կամ CIDR ենթացանցեր', 'Միաժամանակյա աշխատաշրջաններ (0 = անսահմանափակ)', 'Մուտքագրեք ոչ բացասական ամբողջ թիվ', 'Աշխատաշրջանների սահմանաչափը լրացել է։ Դուրս եկեք մեկ այլ սարքից։'],
+        ] as $locale => [$label, $ipError, $limit, $limitError, $denied]) {
             $messages[$locale]['users.playbackIpRanges'] = $label;
-            $messages[$locale]['users.invalidPlaybackIpRanges'] = $error;
+            $messages[$locale]['users.invalidPlaybackIpRanges'] = $ipError;
+            $messages[$locale]['users.maxSessions'] = $limit;
+            $messages[$locale]['users.invalidSessionLimit'] = $limitError;
+            $messages[$locale]['login.sessionLimit'] = $denied;
         }
 
         foreach ([

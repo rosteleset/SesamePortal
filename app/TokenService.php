@@ -36,6 +36,7 @@ final class TokenService
         $stmt = $pdo->prepare('SELECT id, daily_token, daily_token_date FROM users WHERE id = ?');
         $stmt->execute([$userId]);
         $user = $stmt->fetch();
+        $stmt->closeCursor();
         if (!$user) {
             return;
         }

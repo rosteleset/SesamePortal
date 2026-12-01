@@ -17,12 +17,25 @@ trait AuthBackend
             return;
         }
         $cameraName = self::cameraNameFromAuthRequest();
-        $dailyUser = TokenService::userByDailyToken($token);
-        $staticUser = $dailyUser === null ? TokenService::userByStaticToken($token) : null;
-        $user = $dailyUser ?? $staticUser;
-        if (!$user || $cameraName === '' || !PlaybackIpRanges::allows($user['playback_ip_ranges'], $_GET['ip'] ?? null)) {
+        $session = str_starts_with($token, PortalSessions::PREFIX);
+        $staticUser = null;
+        if ($session) {
+            $user = PortalSessions::lookup($token);
+        } else {
+            $user = TokenService::userByDailyToken($token) ?? ($staticUser = TokenService::userByStaticToken($token));
+        }
+        $proto = strtolower(self::usableAuthValue($_GET['proto'] ?? ''));
+        if (!$user || $cameraName === '' || (!$session && (int)$user['max_sessions'] > 0)
+            || ($session && ($_GET['action'] ?? '') === 'publish')
+            || !PlaybackIpRanges::allows($user['playback_ip_ranges'], $_GET['ip'] ?? null)) {
             http_response_code(403);
             echo "denied\n";
+            return;
+        }
+        $restricted = (int)$user['max_sessions'] > 0 || !empty($user['playback_ip_ranges']);
+        if ($restricted && in_array($proto, ['hls', 'failover'], true) && ($_GET['protected_segments'] ?? '') !== '1') {
+            http_response_code(403);
+            echo "protected_segments_required\n";
             return;
         }
 
@@ -42,6 +55,12 @@ trait AuthBackend
             return;
         }
 
+        $lease = in_array($proto, ['webrtc', 'rtsp'], true) && ($session || $restricted) && ($_GET['action'] ?? '') !== 'publish';
+        if ($lease && ($_GET['supports_session_recheck'] ?? '') !== '1') {
+            http_response_code(403);
+            echo "session_recheck_required\n";
+            return;
+        }
         if (self::userArchiveHidden($user)) {
             $restriction = self::authBackendArchiveRestriction();
             if ($restriction === 'deny') {
@@ -49,7 +68,8 @@ trait AuthBackend
                 echo "archive_denied\n";
                 return;
             }
-            if ($restriction === 'capability') {
+            if ($restriction === 'capability' && !$lease) {
+                if ($session) PortalSessions::touch($token, (int)$user['session_last_seen']);
                 self::authBackendCapabilityResponse(false, $user);
                 return;
             }
@@ -60,7 +80,12 @@ trait AuthBackend
             Audit::logForUser((int)$user['id'], $audit['action'], $audit['details']);
         }
 
-        if (self::authBackendPtzRequest()) {
+        if ($session) PortalSessions::touch($token, (int)$user['session_last_seen']);
+        if ($lease) {
+            header('X-Sesame-Session-Recheck: 1');
+            header('Content-Type: application/json; charset=utf-8');
+            echo "{\"session_recheck\":true}\n";
+        } elseif (self::authBackendPtzRequest()) {
             self::authBackendCapabilityResponse(!self::userArchiveHidden($user), $user);
         } else {
             echo "ok\n";

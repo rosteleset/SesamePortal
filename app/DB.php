@@ -81,6 +81,19 @@ final class DB
             FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
         )');
         self::ensureIndex('remembered_logins', 'idx_remembered_logins_user', 'user_id');
+        $pdo->exec('CREATE TABLE IF NOT EXISTS portal_sessions (
+            token_hash CHAR(64) NOT NULL PRIMARY KEY,
+            user_id BIGINT NOT NULL,
+            nonce CHAR(32) NOT NULL,
+            credential_hash CHAR(64) NOT NULL,
+            remember_hash VARCHAR(64) NULL UNIQUE,
+            last_seen BIGINT NOT NULL,
+            login_ip VARCHAR(45) NOT NULL,
+            browser VARCHAR(200) NOT NULL,
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+            FOREIGN KEY (remember_hash) REFERENCES remembered_logins(token_hash) ON DELETE CASCADE
+        )');
+        self::ensureIndex('portal_sessions', 'idx_portal_sessions_user_seen', 'user_id,last_seen');
         $pdo->exec('CREATE TABLE IF NOT EXISTS rbt_authbackend_secrets (
             secret_id BIGINT NOT NULL PRIMARY KEY,
             rbt_id VARCHAR(128) NOT NULL,
@@ -96,6 +109,7 @@ final class DB
         self::ensureColumn('users', 'hide_archive', 'INTEGER NOT NULL DEFAULT 0');
         self::ensureColumn('users', 'ptz_allowed', 'INTEGER NOT NULL DEFAULT 0');
         self::ensureColumn('users', 'playback_ip_ranges', 'TEXT');
+        self::ensureColumn('users', 'max_sessions', 'INTEGER NOT NULL DEFAULT 0');
         self::ensureColumn('users', 'mosaic_columns', 'INTEGER NOT NULL DEFAULT 3');
         self::ensureColumn('users', 'mosaic_preview_refresh', 'VARCHAR(16)');
         self::ensureColumn('portal_groups', 'parent_group_id', self::driver() === 'mysql' ? 'BIGINT NULL' : 'INTEGER');

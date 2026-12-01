@@ -1,0 +1,101 @@
+<?php
+declare(strict_types=1);
+
+use SesamePortal\{App,Auth,DB,PortalSessions,TokenService};
+
+require dirname(__DIR__) . '/app/Portal.php';
+
+function expectSession(bool $ok, string $what): void {
+    if (!$ok) throw new RuntimeException($what);
+}
+
+$_SERVER['REMOTE_ADDR'] = '192.0.2.1';
+if (($argv[1] ?? '') === 'worker') {
+    // Independent PHP processes, cookies and PDO connections, same database.
+    session_save_path(getenv('SESAME_PORTAL_STATE_DIR'));
+    DB::pdo();
+    fwrite(STDOUT, "ready\n");
+    fgets(STDIN);
+    $ok = Auth::login('user', 'test-only-password', true);
+    echo json_encode([$ok, Auth::$denial, $_SESSION['playback_token'] ?? null, $_COOKIE['sesame_portal_remember'] ?? null]);
+    exit;
+}
+
+$dir = sys_get_temp_dir() . '/portal-sessions-' . bin2hex(random_bytes(6));
+mkdir($dir, 0700);
+putenv('SESAME_PORTAL_STATE_DIR=' . $dir);
+putenv('SESAME_PORTAL_DB_DSN=sqlite:' . $dir . '/portal.sqlite');
+session_save_path($dir);
+register_shutdown_function(static function () use ($dir) {
+    session_write_close();
+    foreach (glob($dir . '/*') as $path) unlink($path);
+    rmdir($dir);
+});
+DB::migrate();
+$pdo = DB::pdo();
+$pdo->prepare("INSERT INTO users(login,password_hash,role,created_at,daily_token) VALUES(?,?,'admin','now','legacy')")
+    ->execute(['user', password_hash('test-only-password', PASSWORD_DEFAULT)]);
+$user = $pdo->query('SELECT * FROM users')->fetch();
+expectSession((int)$user['max_sessions'] === 0 && PortalSessions::allowsPortal($user), 'Unrestricted defaults');
+$pdo->exec("UPDATE users SET max_sessions=1,playback_ip_ranges='192.0.2.0/24'");
+$pdo->exec("INSERT INTO cameras(name,source_url,dvr_stream_name,created_at,updated_at) VALUES('cam','fixture','cam','now','now')");
+
+$workers = [];
+for ($i=0; $i<2; $i++) {
+    $p = proc_open([PHP_BINARY, __FILE__, 'worker'], [['pipe','r'],['pipe','w'],STDERR], $pipes);
+    expectSession(trim(fgets($pipes[1])) === 'ready', 'Worker started');
+    $workers[] = [$p, $pipes];
+}
+foreach ($workers as [, $pipes]) { fwrite($pipes[0], "\n"); fclose($pipes[0]); }
+$wins = $losses = 0;
+foreach ($workers as [$p, $pipes]) {
+    [$ok,$reason,$token,$cookie] = json_decode(stream_get_contents($pipes[1]), true, 512, JSON_THROW_ON_ERROR);
+    fclose($pipes[1]);
+    expectSession(proc_close($p) === 0, 'Worker exited normally');
+    if ($ok) { $wins++; $winner=$token; $device=$cookie; }
+    elseif ($reason === 'limit') $losses++;
+}
+expectSession($wins === 1 && $losses === 1, 'Exactly one concurrent login admitted');
+
+function playbackStatus(string $token, string $ip, string $proto='hls', array $capabilities=['protected_segments'=>'1','supports_session_recheck'=>'1']): int {
+    $_GET = ['name'=>'cam','ip'=>$ip,'token'=>$token,'proto'=>$proto] + $capabilities;
+    http_response_code(200);
+    ob_start();
+    (new ReflectionMethod(App::class,'authBackend'))->invoke(null);
+    ob_end_clean();
+    return http_response_code();
+}
+expectSession(playbackStatus($winner, '192.0.2.5') === 200, 'Incumbent still plays');
+expectSession(playbackStatus($winner, '192.0.2.5','hls',[]) === 403, 'Restricted HLS requires protected segments');
+foreach (['webrtc','rtsp'] as $protocol) {
+    expectSession(playbackStatus($winner, '192.0.2.5',$protocol) === 200, 'Revocable streaming grant');
+    expectSession(playbackStatus($winner, '192.0.2.5',$protocol,[]) === 403, 'Legacy DVR must not open an irrevocable session');
+}
+expectSession(playbackStatus($winner, '198.51.100.1') === 403, 'Wrong playback IP rejected');
+expectSession(playbackStatus('legacy', '192.0.2.5') === 403, 'No legacy token for limited users');
+$static = TokenService::issueStaticToken(1);
+expectSession(playbackStatus($static, '192.0.2.5') === 403, 'A static playback credential cannot bypass the cap');
+$_COOKIE['sesame_portal_remember'] = $device;
+expectSession(Auth::user()['playback_token'] === $winner, 'Remember-cookie restore reuses the active slot');
+$_SERVER['REMOTE_ADDR']='198.51.100.1';
+$_SERVER['HTTP_X_FORWARDED_FOR']='192.0.2.1';
+expectSession(Auth::user() === null && !Auth::login('user','test-only-password'), 'Existing session and login denied outside CIDR');
+$_SERVER['REMOTE_ADDR']='192.0.2.40';
+expectSession(Auth::user()['playback_token'] === $winner, 'Same session works again in allowed network');
+Auth::logout();
+expectSession(playbackStatus($winner, '192.0.2.1') === 403, 'Logout revokes the browser token');
+expectSession(Auth::login('user','test-only-password'), 'Slot released on logout');
+$first = Auth::user()['playback_token'];
+$pdo->exec('UPDATE users SET max_sessions=0');
+$user = $pdo->query('SELECT * FROM users')->fetch();
+[$second] = PortalSessions::admit($user, null, false, null);
+expectSession($second && $first !== $second && count(PortalSessions::activeFor(1)) === 2, 'Unlimited sessions get distinct tokens');
+$pdo->exec('UPDATE users SET max_sessions=1');
+expectSession(PortalSessions::lookup($first) && PortalSessions::lookup($second), 'Lowering cap does not evict');
+$pdo->exec('UPDATE portal_sessions SET last_seen=0');
+expectSession(!PortalSessions::lookup($second) && Auth::login('user','test-only-password',true), 'Idle slots expire');
+$current = Auth::user()['playback_token'];
+$active = PortalSessions::activeFor(1);
+PortalSessions::revoke(1,$active[0]['nonce']);
+expectSession(Auth::user() === null && !PortalSessions::lookup($current) && Auth::user() === null, 'Revocation also invalidates remembered login');
+echo "portal session policy and concurrent admission: ok\n";

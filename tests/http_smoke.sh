@@ -4,6 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 php "$ROOT/tests/module_bootstrap.php"
 php "$ROOT/tests/auth_backend.php"
+php "$ROOT/tests/portal_sessions.php"
 php "$ROOT/tests/camera_settings.php"
 STATE_DIR="$(mktemp -d)"
 PORT="${SESAME_PORTAL_TEST_PORT:-18089}"
@@ -1403,6 +1404,11 @@ test "$(curl -s -o /dev/null -w '%{http_code}' -b "$COOKIE_JAR" -X PATCH -H 'Con
 curl -fsS -b "$COOKIE_JAR" -X PATCH -H 'Content-Type: application/json' -d '{"adminComment":"keep IP ranges"}' "$user_url" >/dev/null
 test "$(curl -s -o /dev/null -w '%{http_code}' "$playback_url&ip=192.0.2.10")" = 200
 test "$(curl -s -o /dev/null -w '%{http_code}' "$playback_url&ip=198.51.100.10")" = 403
+test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer sp_smoke_user_token" -H 'X-Forwarded-For: 192.0.2.10' "http://127.0.0.1:$PORT/api/portal/v1/me")" = 403
+test "$(curl -s -o /dev/null -w '%{http_code}' -b "$COOKIE_JAR" -X PATCH -H 'Content-Type: application/json' -d '{"maxSessions":-1}' "$user_url")" = 422
+curl -fsS -b "$COOKIE_JAR" -X PATCH -H 'Content-Type: application/json' -d '{"maxSessions":2}' "$user_url" | grep -q '"maxSessions": 2'
+test "$(curl -s -o /dev/null -w '%{http_code}' "$playback_url&ip=192.0.2.10")" = 403
+curl -fsS -b "$COOKIE_JAR" -X PATCH -H 'Content-Type: application/json' -d '{"maxSessions":0}' "$user_url" >/dev/null
 ptz_user="$(curl -fsS -b "$COOKIE_JAR" -X PATCH -H 'Content-Type: application/json' -d '{"ptzAllowed":true,"playbackIpRanges":""}' "$user_url")"
 printf "%s" "$ptz_user" | grep -q '"ptzAllowed": true'
 ptz_preserved="$(curl -fsS -b "$COOKIE_JAR" -X PATCH -H 'Content-Type: application/json' -d '{"adminComment":"ptz fixture"}' "http://127.0.0.1:$PORT/api/portal/v1/users/2")"
