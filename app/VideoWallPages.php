@@ -289,7 +289,7 @@ trait VideoWallPages
             $extra += ['controller_id' => $channel, 'controller_origin' => self::videoWallOrigin(self::absolutePortalUrl('/')), 'controller_version' => '1'];
         }
         header('Referrer-Policy: no-referrer');
-        header('Location: ' . self::embedUrl($camera, (string)$user['daily_token'], '', '', '', '', !self::userArchiveHidden($user), $extra), true, 302);
+        header('Location: ' . self::embedUrl($camera, $user['playback_token'], '', '', '', '', !self::userArchiveHidden($user), $extra), true, 302);
     }
 
     private static function videoWallOrigin(string $url): string

@@ -42,9 +42,10 @@ final class Cli
             $pdo = DB::pdo();
             $stmt = $pdo->prepare('SELECT id FROM users WHERE login = ?');
             $stmt->execute([$login]);
-            if ($stmt->fetch()) {
+            if ($existing = $stmt->fetch()) {
                 $pdo->prepare('UPDATE users SET password_hash=?, role=?, blocked=0 WHERE login=?')
                     ->execute([password_hash($password, PASSWORD_DEFAULT), 'admin', $login]);
+                Auth::revokeRememberedLogins((int)$existing['id']);
             } else {
                 $pdo->prepare('INSERT INTO users(login, password_hash, role, blocked, daily_token, daily_token_date, created_at) VALUES(?, ?, ?, 0, ?, ?, ?)')
                     ->execute([$login, password_hash($password, PASSWORD_DEFAULT), 'admin', Util::randomToken(), TokenService::today(), Util::now()]);
@@ -150,6 +151,7 @@ final class Cli
             DB::setForeignKeys(false);
             // Device credentials are not backup data. Never revive saved logins
             // when user IDs/password hashes are restored from an older snapshot.
+            $pdo->exec('DELETE FROM portal_sessions');
             $pdo->exec('DELETE FROM remembered_logins');
             foreach (array_reverse(self::BACKUP_TABLES) as $table) {
                 $pdo->exec('DELETE FROM ' . $table);

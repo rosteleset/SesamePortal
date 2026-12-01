@@ -97,7 +97,11 @@ trait CamerasApi
             return;
         }
 
-        $token = self::apiStaticToken() ?? $user['daily_token'];
+        $token = self::apiStaticToken();
+        if ($token !== null && (int)$user['max_sessions'] > 0) {
+            self::apiError(403, 'session_required', 'A browser session is required for playback');
+        }
+        $token ??= $user['playback_token'];
         $stream = self::streamBaseUrl($camera);
         $query = '?' . http_build_query(['token' => $token]);
         self::apiJson([

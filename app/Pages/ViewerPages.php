@@ -147,7 +147,7 @@ trait ViewerPages
         }
         $embed = self::embedUrl(
             $camera,
-            (string)($user['daily_token'] ?? ''),
+            $user['playback_token'],
             $back,
             self::t('action.back', 'Назад'),
             $settingsUrl,
@@ -195,7 +195,7 @@ trait ViewerPages
             return;
         }
 
-        $token = (string)($user['daily_token'] ?? '');
+        $token = $user['playback_token'];
         if ($token === '') {
             http_response_code(403);
             echo 'Token missing';

@@ -81,6 +81,14 @@ trait UsersApi
         $password = (string)($input['password'] ?? '');
         $role = ($input['role'] ?? ($current['role'] ?? 'user')) === 'admin' ? 'admin' : 'user';
         $blocked = self::apiBlockedValue($input, $current);
+        $maxSessions = PortalSessions::limit(array_key_exists('maxSessions', $input) ? $input['maxSessions'] : ($current['max_sessions'] ?? 0));
+        if ($maxSessions === null) self::apiError(422, 'validation_failed', 'maxSessions must be a non-negative integer');
+        $ipRanges = PlaybackIpRanges::normalize(array_key_exists('playbackIpRanges', $input)
+            ? $input['playbackIpRanges'] : ($current['playback_ip_ranges'] ?? ''));
+        if ($ipRanges === null) {
+            self::apiError(422, 'validation_failed', 'playbackIpRanges must contain IP addresses or CIDR networks');
+            return;
+        }
         $hideArchive =
             array_key_exists('hideArchive', $input) || array_key_exists('hide_archive', $input)
                 ? (self::apiBool($input['hideArchive'] ?? $input['hide_archive']) ? 1 : 0)
@@ -123,15 +131,15 @@ trait UsersApi
                         self::apiError(422, 'validation_failed', 'password must be at least 6 characters');
                         return;
                     }
-                    $pdo->prepare('UPDATE users SET login=?, password_hash=?, role=?, blocked=?, hide_archive=?, ptz_allowed=?, admin_comment=? WHERE id=?')
-                        ->execute([$login, password_hash($password, PASSWORD_DEFAULT), $role, $blocked, $hideArchive, $ptzAllowed, $adminComment, $id]);
+                    $pdo->prepare('UPDATE users SET login=?, password_hash=?, role=?, blocked=?, hide_archive=?, ptz_allowed=?, playback_ip_ranges=?, max_sessions=?, admin_comment=? WHERE id=?')
+                        ->execute([$login, password_hash($password, PASSWORD_DEFAULT), $role, $blocked, $hideArchive, $ptzAllowed, $ipRanges, $maxSessions, $adminComment, $id]);
                 } else {
-                    $pdo->prepare('UPDATE users SET login=?, role=?, blocked=?, hide_archive=?, ptz_allowed=?, admin_comment=? WHERE id=?')
-                        ->execute([$login, $role, $blocked, $hideArchive, $ptzAllowed, $adminComment, $id]);
+                    $pdo->prepare('UPDATE users SET login=?, role=?, blocked=?, hide_archive=?, ptz_allowed=?, playback_ip_ranges=?, max_sessions=?, admin_comment=? WHERE id=?')
+                        ->execute([$login, $role, $blocked, $hideArchive, $ptzAllowed, $ipRanges, $maxSessions, $adminComment, $id]);
                 }
             } else {
-                $pdo->prepare('INSERT INTO users(login, password_hash, role, blocked, hide_archive, ptz_allowed, admin_comment, daily_token, daily_token_date, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-                    ->execute([$login, password_hash($password, PASSWORD_DEFAULT), $role, $blocked, $hideArchive, $ptzAllowed, $adminComment, Util::randomToken(), TokenService::today(), Util::now()]);
+                $pdo->prepare('INSERT INTO users(login, password_hash, role, blocked, hide_archive, ptz_allowed, playback_ip_ranges, max_sessions, admin_comment, daily_token, daily_token_date, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+                    ->execute([$login, password_hash($password, PASSWORD_DEFAULT), $role, $blocked, $hideArchive, $ptzAllowed, $ipRanges, $maxSessions, $adminComment, Util::randomToken(), TokenService::today(), Util::now()]);
                 $id = DB::lastInsertId('users');
             }
             if ($blocked || $password !== '') {
@@ -195,6 +203,8 @@ trait UsersApi
             'blocked=' . self::auditFieldTransition($before, $after, 'blocked', true),
             'hide_archive=' . self::auditFieldTransition($before, $after, 'hide_archive', true),
             'ptz_allowed=' . self::auditFieldTransition($before, $after, 'ptz_allowed', true),
+            'max_sessions=' . self::auditFieldTransition($before, $after, 'max_sessions', true),
+            'ip_ranges=' . self::auditFieldTransition($before, $after, 'playback_ip_ranges'),
             'groups=' . self::auditIdList($beforeGroupIds) . '->' . self::auditIdList($afterGroupIds),
             'ip=' . Audit::clientIp(),
         ]);
@@ -237,6 +247,8 @@ trait UsersApi
             'lastLoginAt' => $user['last_login_at'] ?? null,
         ];
         if ($includeAdminComment) {
+            $row['playbackIpRanges'] = (string)($user['playback_ip_ranges'] ?? '');
+            $row['maxSessions'] = (int)($user['max_sessions'] ?? 0);
             $row['adminComment'] = (string)($user['admin_comment'] ?? '');
         }
         if ($detailed) {

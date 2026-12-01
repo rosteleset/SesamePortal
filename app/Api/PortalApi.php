@@ -102,7 +102,14 @@ trait PortalApi
     private static function apiUser(): ?array
     {
         $token = self::apiStaticToken();
-        return $token === null ? Auth::user() : TokenService::userByStaticToken($token);
+        if ($token === null) {
+            $user = Auth::user();
+            if (!$user && Auth::$denial === 'ip') self::apiError(403, 'ip_denied', 'IP address is not allowed');
+            return $user;
+        }
+        $user = TokenService::userByStaticToken($token);
+        if ($user && !PortalSessions::allowsPortal($user)) self::apiError(403, 'ip_denied', 'IP address is not allowed');
+        return $user;
     }
 
     private static function apiRequireUser(): array

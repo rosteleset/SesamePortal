@@ -16,7 +16,9 @@ trait LoginPages
             if (Auth::login((string)Util::post('login'), (string)Util::post('password'), Util::checkbox('remember') === 1)) {
                 Util::redirect('/');
             }
-            $error = self::t('login.invalid', 'Неверный логин или пароль');
+            $error = Auth::$denial === 'limit'
+                ? self::t('login.sessionLimit', 'Достигнут лимит сессий. Завершите вход на другом устройстве.')
+                : self::t('login.invalid', 'Неверный логин или пароль');
         }
 
         self::layout(self::t('login.title', 'Вход'), function () use ($error) {
