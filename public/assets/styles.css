@@ -2712,6 +2712,94 @@ body.player-view .player-frame {
   display: block;
   border: 0;
 }
+/* Заглушка на время подключения к потоку: чёрный экран с подписью вместо
+   штатной картинки DVR-плеера с кнопкой «play». Нажатия не перехватывает —
+   тап уходит в плеер, поэтому кнопку play при необходимости можно нажать
+   «сквозь» оверлей. */
+.player-buffering {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: #000;
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 15px;
+  line-height: 1.4;
+  letter-spacing: 0.01em;
+  text-align: center;
+  pointer-events: none;
+  transition: opacity 300ms ease;
+}
+.player-buffering.is-hidden {
+  opacity: 0;
+}
+.player-buffering i {
+  display: inline-block;
+  width: 4px;
+  height: 4px;
+  margin-left: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: middle;
+  opacity: 0.25;
+  animation: player-buffering-dot 1.1s ease-in-out infinite;
+}
+.player-buffering i:nth-of-type(2) {
+  animation-delay: 0.15s;
+}
+.player-buffering i:nth-of-type(3) {
+  animation-delay: 0.3s;
+}
+@keyframes player-buffering-dot {
+  0%, 100% {
+    opacity: 0.25;
+  }
+  40% {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .player-buffering i {
+    animation: none;
+  }
+}
+/* Кнопка «показать/скрыть панель» DVR-плеера: видна только в горизонтали
+   PWA/приложения, где панель по умолчанию уезжает за нижний край. */
+.player-panel-toggle {
+  position: absolute;
+  right: 56px;
+  bottom: 12px;
+  z-index: 3;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 12px;
+  background: rgba(23, 25, 29, 0.72);
+  color: #fff;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  cursor: pointer;
+}
+.player-panel-toggle svg {
+  display: block;
+  width: 22px;
+  height: 22px;
+}
+.player-panel-toggle .player-panel-icon-down {
+  display: none;
+}
+body.player-view.player-panel-open .player-panel-toggle .player-panel-icon-up {
+  display: none;
+}
+body.player-view.player-panel-open .player-panel-toggle .player-panel-icon-down {
+  display: block;
+}
 .player-watermark {
   position: absolute;
   inset: 0 0 clamp(180px, 18vh, 240px) 0;
@@ -3747,6 +3835,26 @@ body.player-view.player-landscape .player-stage {
   height: auto;
 }
 
+/* PWA/приложение, горизонталь: видео на весь экран, а панель управления
+   DVR-плеера (~148 CSS px) уезжает за нижнюю границу — iframe выше вьюпорта
+   на её высоту, .player-stage (overflow: hidden) обрезает лишнее.
+   Кнопка «показать панель» возвращает обычную раскладку.
+   На десктопе класс player-pwa не ставится, правила не действуют. */
+body.player-view.player-pwa.player-landscape .player-frame {
+  flex: 0 0 auto;
+  /* 162px — высота панели управления DVR-плеера в CSS-пикселях (измерено на
+     телефоне: 160px). Если плеер изменит вёрстку панели — поправить здесь. */
+  height: calc(100% + var(--dvr-controls-height, 162px));
+}
+
+body.player-view.player-pwa.player-landscape.player-panel-open .player-frame {
+  height: 100%;
+}
+
+body.player-view.player-pwa.player-landscape .player-panel-toggle {
+  display: inline-flex;
+}
+
 @media (display-mode: standalone) and (orientation: portrait) {
   /* stage (video + DVR bar) остаётся сверху; workspace и лента — grow-only (basis 0) */
   body.player-view .workspace {
@@ -3774,15 +3882,203 @@ body.player-view.player-landscape .player-stage {
     background: var(--ivory);
     color: var(--ink);
   }
-  .player-events-title {
+  .player-events-head {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 8px 4px 14px;
+  }
+  .player-events-heading {
     flex: 0 0 auto;
     margin: 0;
-    padding: 10px 14px 8px;
+    font: inherit;
+  }
+  .player-events-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    margin: 0;
+    padding: 6px 6px 6px 0;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    font: inherit;
     font-size: 13px;
     font-weight: 800;
     letter-spacing: .04em;
     text-transform: uppercase;
     color: var(--muted);
+    cursor: pointer;
+  }
+  .player-events-title:hover,
+  .player-events-title:focus-visible {
+    color: var(--ink);
+  }
+  .player-events-title-icon {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    opacity: .8;
+  }
+  .player-events-filter {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
+    padding: 5px 8px 5px 10px;
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .player-events-filter[hidden] {
+    display: none;
+  }
+  .player-events-filter svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+    opacity: .55;
+  }
+  /* Календарь событий: дни, за которые у камеры есть движение. */
+  .player-calendar {
+    width: min(420px, calc(100vw - 28px));
+    max-width: calc(100vw - 28px);
+    margin: auto;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    background: var(--surface);
+    color: var(--ink);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, .38);
+  }
+  .player-calendar::backdrop {
+    background: rgba(12, 12, 12, .55);
+  }
+  .player-calendar-panel {
+    padding: 12px 14px 14px;
+  }
+  .player-calendar-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+  .player-calendar-month {
+    flex: 1 1 auto;
+    min-width: 0;
+    text-align: center;
+    font-size: 14px;
+    font-weight: 800;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .player-calendar-nav,
+  .player-calendar-close {
+    width: 32px;
+    height: 32px;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border-radius: 10px;
+    cursor: pointer;
+  }
+  .player-calendar-nav {
+    border: 1px solid var(--line-strong);
+    background: var(--soft);
+    color: var(--ink);
+  }
+  .player-calendar-nav:disabled {
+    opacity: .35;
+    cursor: default;
+  }
+  .player-calendar-close {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+  }
+  .player-calendar-nav svg {
+    width: 18px;
+    height: 18px;
+  }
+  .player-calendar-close svg {
+    width: 17px;
+    height: 17px;
+  }
+  .player-calendar-weekdays,
+  .player-calendar-grid {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .player-calendar-weekdays {
+    margin-bottom: 4px;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    color: var(--muted);
+    text-align: center;
+  }
+  .player-calendar-day {
+    position: relative;
+    height: 40px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 1.5px solid transparent;
+    border-radius: 11px;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .player-calendar-day.is-empty {
+    visibility: hidden;
+  }
+  .player-calendar-day:disabled {
+    opacity: .38;
+    cursor: default;
+  }
+  .player-calendar-day.has-events {
+    border-color: var(--gold);
+    background: rgba(193, 150, 78, .12);
+    font-weight: 800;
+  }
+  .player-calendar-day.is-today::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    bottom: 5px;
+    width: 4px;
+    height: 4px;
+    margin-left: -2px;
+    border-radius: 50%;
+    background: var(--muted);
+  }
+  .player-calendar-day.is-selected {
+    border-color: var(--gold);
+    background: var(--gold);
+    color: #1B1408;
+  }
+  .player-calendar.is-loading .player-calendar-grid {
+    opacity: .45;
+  }
+  .player-calendar-hint {
+    margin: 10px 2px 0;
+    font-size: 12px;
+    color: var(--muted);
+    text-align: center;
   }
   .player-events-grid {
     flex: 1 1 auto;

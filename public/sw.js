@@ -1,4 +1,4 @@
-var CACHE = 'artelmik-v14';
+var CACHE = 'artelmik-v30';
 var STATIC_ASSETS = [
   '/assets/styles.css',
   '/assets/app.js',

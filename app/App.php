@@ -85,6 +85,7 @@ final class App
             '/viewer/preview' => self::previewProxy(),
             '/viewer/player' => self::player(),
             '/viewer/player/events' => self::playerEventsJson(),
+            '/viewer/player/events/days' => self::playerEventsDaysJson(),
             '/viewer/archive' => self::archiveDownload(),
             '/favorite/toggle' => self::toggleFavorite(),
             '/camera/rename' => self::renameCamera(),

@@ -214,9 +214,27 @@ trait AppViewerTrait
             [$events, $hasMore, $nextBefore] = self::playerEventBatch($camera, 0, self::PLAYER_EVENTS_PAGE);
             $playerEventsHtml = self::renderPlayerEvents($events, $cameraId, $hasMore, $nextBefore);
         }
-        self::layout(self::t('player.title', 'Плеер'), function () use ($embed, $watermarkLogin, $watermarkAlpha, $playerEventsHtml) {
+        // Открытие записи (start=...) грузится дольше живого потока: DVR
+        // собирает HLS-плейлист из архива. Заглушка должна это учитывать.
+        $bufferingMode = trim((string)($_GET['start'] ?? '')) !== '' ? 'archive' : 'live';
+        self::layout(self::t('player.title', 'Плеер'), function () use ($embed, $watermarkLogin, $watermarkAlpha, $playerEventsHtml, $bufferingMode) {
             echo '<section class="player-page">';
             echo '<div class="player-stage"><iframe class="player-frame" src="' . Util::h($embed) . '" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen webkitallowfullscreen referrerpolicy="no-referrer-when-downgrade"></iframe>';
+            // Пока DVR-плеер не отдал первый кадр, он показывает размытый кадр
+            // с большой кнопкой «play». Перекрываем его чёрным экраном с
+            // подписью; нажатия оверлей не перехватывает (pointer-events: none).
+            $bufferingLabel = self::t('player.buffering', 'Буферизация потока');
+            echo '<div class="player-buffering" data-player-buffering data-buffering-mode="' . Util::h($bufferingMode) . '" role="status" aria-live="polite">'
+                . '<span>' . Util::h($bufferingLabel) . '<i></i><i></i><i></i></span>'
+                . '</div>';
+            // В горизонтали PWA/приложения панель управления DVR уезжает за нижний край
+            // (видео на весь экран); кнопка возвращает обычную раскладку.
+            $panelToggleLabel = self::t('player.panelShow', 'Показать панель плеера');
+            echo '<button type="button" class="player-panel-toggle" data-player-panel-toggle aria-pressed="false"'
+                . ' aria-label="' . Util::h($panelToggleLabel) . '" title="' . Util::h($panelToggleLabel) . '">'
+                . '<svg class="player-panel-icon-up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg>'
+                . '<svg class="player-panel-icon-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>'
+                . '</button>';
             if ($watermarkLogin !== '') {
                 echo '<div class="player-watermark" style="--player-watermark-alpha:' . Util::h($watermarkAlpha) . '" aria-hidden="true">';
                 for ($i = 0; $i < 24; $i++) {
@@ -300,6 +318,56 @@ trait AppViewerTrait
     }
 
     /**
+     * События одной камеры за конкретный локальный день — для даты, выбранной
+     * в календаре. Порядок обратный хронологическому, курсор $before эксклюзивен.
+     * @return array{0: list<array{from:int,to:int,duration:int}>, 1: bool, 2: int}
+     */
+    private static function playerEventDayBatch(array $camera, string $day, int $before, int $limit): array
+    {
+        $limit = max(1, min(self::PLAYER_EVENTS_LIMIT_MAX, $limit));
+        $timezone = new \DateTimeZone((string)Config::get('timezone', 'UTC'));
+        $start = \DateTimeImmutable::createFromFormat('!Y-m-d', $day, $timezone);
+        if (!$start instanceof \DateTimeImmutable) {
+            return [[], false, 0];
+        }
+        $dayStart = $start->getTimestamp();
+        $dayEnd = $start->modify('+1 day')->getTimestamp();
+        if ($dayEnd <= $dayStart) {
+            return [[], false, 0];
+        }
+
+        $result = DvrClient::motionEvents(
+            (int)$camera['server_id'],
+            (string)$camera['dvr_stream_name'],
+            $dayStart,
+            $dayEnd
+        );
+        if (empty($result['ok']) || !is_array($result['intervals'] ?? null)) {
+            return [[], false, 0];
+        }
+
+        $cursor = $before > 0 ? $before : PHP_INT_MAX;
+        $intervals = [];
+        foreach ($result['intervals'] as $interval) {
+            $eventFrom = (int)($interval['from'] ?? 0);
+            if ($eventFrom <= 0 || $eventFrom < $dayStart || $eventFrom >= $dayEnd || $eventFrom >= $cursor) {
+                continue;
+            }
+            $intervals[] = [
+                'from' => $eventFrom,
+                'to' => (int)($interval['to'] ?? $eventFrom),
+                'duration' => (int)($interval['duration'] ?? 0),
+            ];
+        }
+        usort($intervals, static fn(array $a, array $b): int => $b['from'] <=> $a['from']);
+
+        $hasMore = count($intervals) > $limit;
+        $events = array_slice($intervals, 0, $limit);
+        $nextBefore = $events ? (int)$events[count($events) - 1]['from'] : $dayStart;
+        return [$events, $hasMore, $nextBefore];
+    }
+
+    /**
      * Карточка события: ссылки/подписи для HTML-рендера и JSON — единый источник.
      * @return array{from:int,to:int,duration:int,href:string,preview:string,iso:string,timeLabel:string,dayLabel:string,dayKey:string}
      */
@@ -360,11 +428,18 @@ trait AppViewerTrait
         if (!$events) {
             return '';
         }
-        $sentinel = $hasMore
-            ? '<div class="player-events-sentinel" data-player-events-sentinel data-player-events-url="/viewer/player/events?' . http_build_query(['id' => $cameraId]) . '" data-player-events-before="' . $nextBefore . '"></div>'
-            : '';
+        $sentinel = '<div class="player-events-sentinel" data-player-events-sentinel data-player-events-url="/viewer/player/events?' . http_build_query(['id' => $cameraId]) . '" data-player-events-before="' . $nextBefore . '"' . ($hasMore ? '' : ' hidden') . '></div>';
         $html = '<section class="player-events" data-player-events>';
-        $html .= '<h2 class="player-events-title">' . Util::h(self::t('player.eventsTitle', 'События')) . '</h2>';
+        $html .= '<div class="player-events-head">';
+        $html .= '<h2 class="player-events-heading"><button type="button" class="player-events-title" data-player-events-calendar aria-haspopup="dialog" aria-expanded="false" title="' . Util::h(self::t('player.calendarTitle', 'События по датам')) . '" aria-label="' . Util::h(self::t('player.calendarTitle', 'События по датам')) . '">'
+            . '<span>' . Util::h(self::t('player.eventsTitle', 'События')) . '</span>'
+            . '<svg class="player-events-title-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>'
+            . '</button></h2>';
+        $html .= '<button type="button" class="player-events-filter" data-player-events-filter hidden aria-label="' . Util::h(self::t('player.filterClear', 'Показать все события')) . '" title="' . Util::h(self::t('player.filterClear', 'Показать все события')) . '">'
+            . '<span data-player-events-filter-label></span>'
+            . '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>'
+            . '</button>';
+        $html .= '</div>';
         $html .= '<div class="player-events-grid">';
         $dayKey = '';
         foreach ($events as $event) {
@@ -381,12 +456,44 @@ trait AppViewerTrait
             $html .= '<button type="button" class="player-event-download" data-download-url="' . Util::h((string)$card['download']) . '" aria-label="' . Util::h(self::t('player.eventDownload', 'Скачать отрезок')) . '" title="' . Util::h(self::t('player.eventDownload', 'Скачать отрезок')) . '">' . self::icon('download') . '</button>';
             $html .= '</div>';
         }
-        $html .= '</div>' . $sentinel . '</section>';
+        $html .= '</div>' . $sentinel;
+        $html .= '<dialog class="player-calendar" data-player-calendar aria-labelledby="player-calendar-title"'
+            . ' data-player-calendar-url="/viewer/player/events/days?' . http_build_query(['id' => $cameraId]) . '">';
+        $html .= '<div class="player-calendar-panel">';
+        $html .= '<div class="player-calendar-head">';
+        $html .= '<button type="button" class="player-calendar-nav" data-calendar-prev aria-label="' . Util::h(self::t('player.calendarPrev', 'Предыдущий месяц')) . '" title="' . Util::h(self::t('player.calendarPrev', 'Предыдущий месяц')) . '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>';
+        $html .= '<div class="player-calendar-month" id="player-calendar-title" data-calendar-month></div>';
+        $html .= '<button type="button" class="player-calendar-nav" data-calendar-next aria-label="' . Util::h(self::t('player.calendarNext', 'Следующий месяц')) . '" title="' . Util::h(self::t('player.calendarNext', 'Следующий месяц')) . '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>';
+        $html .= '<button type="button" class="player-calendar-close" data-calendar-close aria-label="' . Util::h(self::t('player.calendarClose', 'Закрыть')) . '" title="' . Util::h(self::t('player.calendarClose', 'Закрыть')) . '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>';
+        $html .= '</div>';
+        $html .= '<div class="player-calendar-weekdays" data-calendar-weekdays aria-hidden="true"></div>';
+        $html .= '<div class="player-calendar-grid" data-calendar-grid></div>';
+        $html .= '<p class="player-calendar-hint" data-calendar-hint>' . Util::h(self::t('player.calendarHint', 'Выберите день с событиями')) . '</p>';
+        $html .= '</div>';
+        $html .= '</dialog>';
+        $html .= '</section>';
         return $html;
     }
 
     /**
+     * Камера страницы плеера (с сервером DVR) или false, если недоступна.
+     */
+    private static function playerCameraRow(int $cameraId): array|false
+    {
+        $stmt = DB::pdo()->prepare(
+            'SELECT c.*, s.name AS server_name, s.base_url AS server_url
+             FROM cameras c
+             LEFT JOIN dvr_servers s ON s.id = c.server_id
+             WHERE c.id = ? AND c.blocked = 0'
+        );
+        $stmt->execute([$cameraId]);
+        $camera = $stmt->fetch();
+        return is_array($camera) ? $camera : false;
+    }
+
+    /**
      * JSON-батч для Infinity-scroll ленты в плеере PWA.
+     * С параметром day=YYYY-MM-DD отдаёт события выбранного дня (календарь).
      */
     private static function playerEventsJson(): void
     {
@@ -396,14 +503,7 @@ trait AppViewerTrait
             self::apiError(403, 'forbidden', 'Camera access denied');
             return;
         }
-        $stmt = DB::pdo()->prepare(
-            'SELECT c.*, s.name AS server_name, s.base_url AS server_url
-             FROM cameras c
-             LEFT JOIN dvr_servers s ON s.id = c.server_id
-             WHERE c.id = ? AND c.blocked = 0'
-        );
-        $stmt->execute([$cameraId]);
-        $camera = $stmt->fetch();
+        $camera = self::playerCameraRow($cameraId);
         if (!$camera) {
             self::apiError(404, 'not_found', 'Camera not found');
             return;
@@ -414,7 +514,14 @@ trait AppViewerTrait
         }
         $before = (int)($_GET['before'] ?? 0);
         $limit = (int)($_GET['limit'] ?? self::PLAYER_EVENTS_PAGE);
-        [$events, $hasMore, $nextBefore] = self::playerEventBatch($camera, $before, $limit);
+        $day = trim((string)($_GET['day'] ?? ''));
+        if ($day !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $day)) {
+            self::apiError(400, 'invalid_day', 'Invalid day');
+            return;
+        }
+        [$events, $hasMore, $nextBefore] = $day !== ''
+            ? self::playerEventDayBatch($camera, $day, $before, $limit)
+            : self::playerEventBatch($camera, $before, $limit);
         $cards = [];
         foreach ($events as $event) {
             $cards[] = self::playerEventCardData($camera, $event);
@@ -422,9 +529,79 @@ trait AppViewerTrait
         self::apiJson([
             'ok' => true,
             'cameraId' => $cameraId,
+            'day' => $day,
             'events' => $cards,
             'hasMore' => $hasMore,
             'nextBefore' => $nextBefore,
+        ]);
+    }
+
+    /**
+     * Дни месяца, за которые у камеры есть события движения — источник для
+     * календаря в ленте «События». Один запрос к DVR на месяц.
+     */
+    private static function playerEventsDaysJson(): void
+    {
+        $user = Auth::requireLogin();
+        $cameraId = (int)($_GET['id'] ?? 0);
+        if (!Repo::cameraAllowedForUser($user, $cameraId)) {
+            self::apiError(403, 'forbidden', 'Camera access denied');
+            return;
+        }
+        $camera = self::playerCameraRow($cameraId);
+        if (!$camera) {
+            self::apiError(404, 'not_found', 'Camera not found');
+            return;
+        }
+        if (Repo::cameraArchiveHiddenForUser($user, $cameraId)) {
+            self::apiError(404, 'not_found', 'Camera archive not available');
+            return;
+        }
+
+        $timezone = new \DateTimeZone((string)Config::get('timezone', 'UTC'));
+        $now = new \DateTimeImmutable('now', $timezone);
+        $month = trim((string)($_GET['month'] ?? ''));
+        if (!preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $month)) {
+            $month = $now->format('Y-m');
+        }
+        $start = \DateTimeImmutable::createFromFormat('!Y-m-d', $month . '-01', $timezone);
+        if (!$start instanceof \DateTimeImmutable) {
+            $start = $now->modify('first day of this month');
+            $start = $start->setTime(0, 0);
+        }
+        $end = $start->modify('+1 month');
+        $from = $start->getTimestamp();
+        $to = $end->getTimestamp();
+
+        $days = [];
+        $result = DvrClient::motionEvents(
+            (int)$camera['server_id'],
+            (string)$camera['dvr_stream_name'],
+            $from,
+            $to
+        );
+        if (!empty($result['ok']) && is_array($result['intervals'] ?? null)) {
+            foreach ($result['intervals'] as $interval) {
+                $eventFrom = (int)($interval['from'] ?? 0);
+                if ($eventFrom < $from || $eventFrom >= $to) {
+                    continue;
+                }
+                try {
+                    $key = (new \DateTimeImmutable('@' . $eventFrom))->setTimezone($timezone)->format('Y-m-d');
+                } catch (\Throwable) {
+                    continue;
+                }
+                $days[$key] = ($days[$key] ?? 0) + 1;
+            }
+            ksort($days);
+        }
+
+        self::apiJson([
+            'ok' => true,
+            'cameraId' => $cameraId,
+            'month' => $start->format('Y-m'),
+            'days' => $days,
+            'today' => $now->format('Y-m-d'),
         ]);
     }
 

@@ -99,6 +99,8 @@
   initPlayerBackBridge();
   initPlayerSafeArea();
   initPlayerOrientationFullscreen();
+  initPlayerPanelToggle();
+  initPlayerBuffering();
   initThemeToggle();
   initStaticTokens();
   initInstallPrompt();
@@ -563,7 +565,9 @@
     if (!sentinel || !grid || sentinel.dataset.playerEventsBound === "1") return;
     sentinel.dataset.playerEventsBound = "1";
     let busy = false;
-    let hasMore = true;
+    let hasMore = !sentinel.hidden;
+    let dayFilter = "";
+    let feedGeneration = 0;
 
     // Состояние ленты (курсор + позиция скролла) переживает переходы по клику
     // на событие и history.back(): сохраняем в sessionStorage, восстанавливаем
@@ -591,7 +595,7 @@
     }
 
     function saveState() {
-      if (restoring || !stateKey) return;
+      if (restoring || !stateKey || dayFilter) return;
       try {
         sessionStorage.setItem(stateKey, JSON.stringify({
           before: sentinel.hidden ? "" : (sentinel.dataset.playerEventsBefore || ""),
@@ -718,11 +722,14 @@
     async function loadMore() {
       if (busy || !hasMore) return;
       busy = true;
+      const generation = feedGeneration;
       try {
         const url = new URL(sentinel.dataset.playerEventsUrl, window.location.origin);
         url.searchParams.set("before", sentinel.dataset.playerEventsBefore || "");
+        if (dayFilter) url.searchParams.set("day", dayFilter);
         const response = await fetch(url, { headers: { Accept: "application/json" } });
         const data = await response.json();
+        if (generation !== feedGeneration) return;
         if (!data || !data.ok) throw new Error("player events unavailable");
         (Array.isArray(data.events) ? data.events : []).forEach(appendEvent);
         sentinel.dataset.playerEventsBefore = String(data.nextBefore || "");
@@ -821,6 +828,216 @@
           loadMore();
         }
       }
+    }
+
+    /* --- Календарь: дни с событиями и фильтр ленты по выбранной дате --- */
+    const calendarButton = section.querySelector("[data-player-events-calendar]");
+    const calendar = section.querySelector("[data-player-calendar]");
+    const filterChip = section.querySelector("[data-player-events-filter]");
+    const filterLabel = filterChip ? filterChip.querySelector("[data-player-events-filter-label]") : null;
+    const calendarGrid = calendar ? calendar.querySelector("[data-calendar-grid]") : null;
+    const calendarMonthLabel = calendar ? calendar.querySelector("[data-calendar-month]") : null;
+    const calendarWeekdays = calendar ? calendar.querySelector("[data-calendar-weekdays]") : null;
+    const calendarHint = calendar ? calendar.querySelector("[data-calendar-hint]") : null;
+    const calendarPrev = calendar ? calendar.querySelector("[data-calendar-prev]") : null;
+    const calendarNext = calendar ? calendar.querySelector("[data-calendar-next]") : null;
+    const daysCache = new Map();
+    let calendarMonth = "";
+    let calendarData = null;
+    let calendarBusy = false;
+
+    function localeTag() {
+      return document.documentElement.lang || undefined;
+    }
+
+    function monthKeyOf(date) {
+      return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0");
+    }
+
+    function monthLabel(month) {
+      const parts = month.split("-").map(Number);
+      try {
+        const label = new Date(parts[0], parts[1] - 1, 1).toLocaleDateString(localeTag(), {
+          month: "long",
+          year: "numeric"
+        });
+        // Локаль отдаёт «декабрь 2026 г.» — поднимаем только первую букву.
+        return label.charAt(0).toUpperCase() + label.slice(1);
+      } catch (error) {
+        return month;
+      }
+    }
+
+    function parseDayKey(day) {
+      const parts = day.split("-").map(Number);
+      return new Date(parts[0], parts[1] - 1, parts[2]);
+    }
+
+    function renderWeekdays() {
+      if (!calendarWeekdays) return;
+      calendarWeekdays.textContent = "";
+      for (let i = 0; i < 7; i++) {
+        const cell = document.createElement("span");
+        try {
+          // 1 января 2024 — понедельник: неделя начинается с Пн.
+          cell.textContent = new Date(2024, 0, 1 + i).toLocaleDateString(localeTag(), { weekday: "short" });
+        } catch (error) {
+          cell.textContent = "";
+        }
+        calendarWeekdays.appendChild(cell);
+      }
+    }
+
+    function calendarToday() {
+      return (calendarData && calendarData.today) || "";
+    }
+
+    function renderCalendar() {
+      if (!calendarGrid || !calendarMonth) return;
+      const parts = calendarMonth.split("-").map(Number);
+      const days = (calendarData && calendarData.days) || {};
+      const today = calendarToday();
+      const firstWeekday = (new Date(parts[0], parts[1] - 1, 1).getDay() + 6) % 7;
+      const totalDays = new Date(parts[0], parts[1], 0).getDate();
+      calendarGrid.textContent = "";
+      for (let i = 0; i < firstWeekday; i++) {
+        const filler = document.createElement("span");
+        filler.className = "player-calendar-day is-empty";
+        calendarGrid.appendChild(filler);
+      }
+      for (let day = 1; day <= totalDays; day++) {
+        const key = calendarMonth + "-" + String(day).padStart(2, "0");
+        const cell = document.createElement("button");
+        cell.type = "button";
+        cell.className = "player-calendar-day";
+        cell.textContent = String(day);
+        cell.dataset.day = key;
+        if (days[key]) {
+          cell.classList.add("has-events");
+        } else {
+          cell.disabled = true;
+        }
+        if (key === today) cell.classList.add("is-today");
+        if (key === dayFilter) cell.classList.add("is-selected");
+        calendarGrid.appendChild(cell);
+      }
+      if (calendarHint) {
+        const empty = !calendarBusy && Object.keys(days).length === 0;
+        calendarHint.textContent = empty
+          ? tr("calendarEmpty", "За этот месяц событий нет")
+          : tr("calendarHint", "Обведены дни с событиями");
+      }
+      if (calendarNext) {
+        calendarNext.disabled = !today || calendarMonth >= today.slice(0, 7);
+      }
+    }
+
+    async function openMonth(month) {
+      if (!calendar || !calendarGrid) return;
+      calendarMonth = month;
+      if (calendarMonthLabel) calendarMonthLabel.textContent = monthLabel(month);
+      calendarData = daysCache.get(month) || null;
+      calendarBusy = !calendarData;
+      renderCalendar();
+      if (calendarData) return;
+      calendar.classList.add("is-loading");
+      try {
+        const url = new URL(calendar.dataset.playerCalendarUrl, window.location.origin);
+        url.searchParams.set("month", month);
+        const response = await fetch(url, { headers: { Accept: "application/json" } });
+        const data = await response.json();
+        if (data && data.ok && data.month === month) {
+          daysCache.set(month, data);
+          if (calendarMonth === month) calendarData = data;
+        }
+      } catch (error) {
+        // без данных останется пустая сетка — календарь просто не подсветит дни
+      } finally {
+        calendarBusy = false;
+        calendar.classList.remove("is-loading");
+        if (calendarMonth === month) renderCalendar();
+      }
+    }
+
+    function shiftMonth(delta) {
+      if (!calendarMonth) return;
+      const parts = calendarMonth.split("-").map(Number);
+      openMonth(monthKeyOf(new Date(parts[0], parts[1] - 1 + delta, 1)));
+    }
+
+    function openCalendar() {
+      if (!calendar) return;
+      const initial = dayFilter
+        ? dayFilter.slice(0, 7)
+        : (calendarToday() ? calendarToday().slice(0, 7) : monthKeyOf(new Date()));
+      if (typeof calendar.showModal === "function" && !calendar.open) {
+        calendar.showModal();
+      } else {
+        calendar.setAttribute("open", "");
+      }
+      if (calendarButton) calendarButton.setAttribute("aria-expanded", "true");
+      renderWeekdays();
+      openMonth(initial);
+    }
+
+    function closeCalendar() {
+      if (!calendar) return;
+      if (typeof calendar.close === "function" && calendar.open) {
+        calendar.close();
+      } else {
+        calendar.removeAttribute("open");
+      }
+      if (calendarButton) calendarButton.setAttribute("aria-expanded", "false");
+    }
+
+    function applyDayFilter(day) {
+      dayFilter = day || "";
+      feedGeneration++;
+      grid.textContent = "";
+      grid.scrollTop = 0;
+      sentinel.hidden = false;
+      sentinel.dataset.playerEventsBefore = "";
+      hasMore = true;
+      busy = false;
+      chainedBatches = 0;
+      if (filterChip) filterChip.hidden = !dayFilter;
+      if (filterLabel) filterLabel.textContent = dayFilter ? dayLabelOfDay(parseDayKey(dayFilter)) : "";
+      if (!dayFilter) {
+        try {
+          sessionStorage.removeItem(stateKey);
+        } catch (error) {
+          // приватный режим — не критично
+        }
+      }
+      loadMore();
+    }
+
+    if (calendarButton && calendar) {
+      calendarButton.addEventListener("click", () => {
+        if (calendar.open) closeCalendar();
+        else openCalendar();
+      });
+      calendar.addEventListener("close", () => {
+        if (calendarButton) calendarButton.setAttribute("aria-expanded", "false");
+      });
+      calendar.addEventListener("click", (event) => {
+        if (event.target === calendar) closeCalendar(); // клик по затемнению
+      });
+      const closeButton = calendar.querySelector("[data-calendar-close]");
+      if (closeButton) closeButton.addEventListener("click", closeCalendar);
+      if (calendarPrev) calendarPrev.addEventListener("click", () => shiftMonth(-1));
+      if (calendarNext) calendarNext.addEventListener("click", () => shiftMonth(1));
+      if (calendarGrid) {
+        calendarGrid.addEventListener("click", (event) => {
+          const cell = event.target.closest("[data-day]");
+          if (!cell || cell.disabled) return;
+          applyDayFilter(cell.dataset.day);
+          closeCalendar();
+        });
+      }
+    }
+    if (filterChip) {
+      filterChip.addEventListener("click", () => applyDayFilter(""));
     }
   }
 
@@ -1034,6 +1251,9 @@
       if (loadingPlayerUrl === playerUrl) return;
       loadingPlayerUrl = playerUrl;
       try {
+        // Новый фрагмент архива грузится в тот же iframe, страница портала
+        // не перезагружается — заглушку показываем вручную.
+        if (window.sesamePlayerBuffering) window.sesamePlayerBuffering.archive();
         const response = await fetch(playerUrl, {
           credentials: "same-origin",
           headers: { Accept: "text/html" }
@@ -1116,23 +1336,153 @@
     const applyOrientationVisibility = () => {
       if (!document.body.classList.contains("player-view")) return;
       const landscape = (() => {
-        try {
-          if (window.matchMedia("(orientation: landscape)").matches) return true;
-        } catch (_error) {
-          // IE/старые WebView могут не поддерживать matchMedia — используем геометрию.
+        // Геометрия вьюпорта обновляется вместе с поворотом; matchMedia при
+        // orientationchange может ещё отдавать прежнее значение.
+        if (window.innerWidth && window.innerHeight) {
+          return window.innerWidth > window.innerHeight;
         }
-        return window.innerWidth > window.innerHeight;
+        try {
+          return window.matchMedia("(orientation: landscape)").matches;
+        } catch (_error) {
+          return false;
+        }
       })();
       document.body.classList.toggle("player-landscape", landscape);
+      // Признак PWA/нативной оболочки: в ней в горизонтали панель DVR-плеера
+      // уезжает за нижний край (см. .player-pwa в styles.css). На десктопе
+      // и в обычной вкладке браузера правило не включается.
+      let standalone = false;
+      try {
+        standalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+      } catch (_error) {
+        standalone = false;
+      }
+      document.body.classList.toggle("player-pwa", standalone);
+      if (!landscape) {
+        // В вертикали панель всегда на месте — сбрасываем ручное раскрытие.
+        document.body.classList.remove("player-panel-open");
+      }
     };
 
     applyOrientationVisibility();
     window.addEventListener("orientationchange", applyOrientationVisibility);
     window.addEventListener("resize", applyOrientationVisibility);
+    document.addEventListener("visibilitychange", applyOrientationVisibility);
+    // Основной надёжный сигнал: смена медиа-запроса ориентации срабатывает
+    // после перерасчёта вьюпорта (в WebView resize приходит с задержкой).
+    try {
+      const orientationQuery = window.matchMedia("(orientation: landscape)");
+      if (orientationQuery.addEventListener) orientationQuery.addEventListener("change", applyOrientationVisibility);
+      else if (orientationQuery.addListener) orientationQuery.addListener(applyOrientationVisibility);
+    } catch (_error) {
+      // старый WebView без addListener — остаются window-события выше
+    }
     if (window.visualViewport) {
       window.visualViewport.addEventListener("resize", applyOrientationVisibility);
       window.visualViewport.addEventListener("scroll", applyOrientationVisibility);
     }
+  }
+
+  /**
+   * Кнопка «показать/скрыть панель» DVR-плеера в горизонтали PWA/приложения:
+   * по умолчанию панель уезжает за нижний край (видео на весь экран), кнопка
+   * временно возвращает обычную раскладку.
+   */
+  function initPlayerPanelToggle() {
+    const button = document.querySelector(".player-page [data-player-panel-toggle]");
+    if (!button || !document.body.classList.contains("player-view")) return;
+    if (button.dataset.panelToggleBound === "1") return;
+    button.dataset.panelToggleBound = "1";
+
+    const sync = () => {
+      const open = document.body.classList.contains("player-panel-open");
+      const label = open
+        ? tr("panelHide", "Скрыть панель плеера")
+        : tr("panelShow", "Показать панель плеера");
+      button.setAttribute("aria-label", label);
+      button.setAttribute("title", label);
+      button.setAttribute("aria-pressed", open ? "true" : "false");
+    };
+
+    button.addEventListener("click", () => {
+      document.body.classList.toggle("player-panel-open");
+      sync();
+    });
+    sync();
+  }
+
+  /**
+   * Заглушка «Буферизация потока» на время подключения к камере.
+   *
+   * Плеер DVR живёт в кросс-доменном iframe, поэтому момент появления первого
+   * кадра из портала не виден: остаётся только таймер. Замеры на телефоне:
+   * тёплый старт живого потока — ~2 с, холодный — до 6.5 с, открытие записи
+   * (DVR собирает HLS из архива на месте) — 4.5–8 с. Пока идёт загрузка,
+   * плеер показывает размытый кадр с большой кнопкой «play» — её и закрываем.
+   *
+   * В приложении/PWA переход по событию не перезагружает страницу (внутри
+   * iframe делается location.replace), поэтому оверлей нельзя удалять из DOM:
+   * он снова показывается перед каждым переходом (см. updatePlayer).
+   */
+  function initPlayerBuffering() {
+    const overlay = document.querySelector(".player-page [data-player-buffering]");
+    if (!overlay) return;
+    const frame = document.querySelector(".player-page .player-frame");
+    const LIVE_MS = 5000; // первый кадр живого потока
+    const ARCHIVE_MS = 8000; // запись: DVR собирает HLS-плейлист из архива
+    const AFTER_LOAD_MS = 3500; // если документ плеера грузился долго
+    const HARD_MS = 15000; // предохранитель на случай ошибки сети/токена
+    const initialMs = overlay.dataset.bufferingMode === "archive" ? ARCHIVE_MS : LIVE_MS;
+    let timer = 0;
+    let hideAt = 0;
+    let shownAt = 0;
+    let visible = false;
+
+    const hide = () => {
+      if (!visible) return;
+      visible = false;
+      window.clearTimeout(timer);
+      overlay.classList.add("is-hidden");
+      overlay.setAttribute("aria-hidden", "true");
+    };
+
+    const arm = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(hide, Math.max(0, hideAt - Date.now()));
+    };
+
+    const show = (ms) => {
+      shownAt = Date.now();
+      hideAt = shownAt + Math.max(0, Number(ms) || 0);
+      if (!visible) {
+        visible = true;
+        overlay.classList.remove("is-hidden");
+        overlay.removeAttribute("aria-hidden");
+      }
+      arm();
+    };
+
+    // API для переходов внутри плеера: событие открывается без перезагрузки
+    // страницы портала, поэтому заглушку нужно показывать заново.
+    window.sesamePlayerBuffering = {
+      show,
+      hide,
+      archive: () => show(ARCHIVE_MS),
+      // Приложение (WebView) перехватывает первый фрагмент видео из DVR и
+      // сообщает, когда он получен целиком — прячем заглушку по факту,
+      // не дожидаясь таймера. В браузере сигнала нет, работает таймер.
+      mediaReady: hide
+    };
+
+    show(initialMs);
+    if (!frame) return;
+    frame.addEventListener("load", () => {
+      if (!visible) return;
+      // Документ плеера успел загрузиться — даём ему время на первый кадр,
+      // но не выходим за жёсткий предел.
+      hideAt = Math.min(Math.max(hideAt, Date.now() + AFTER_LOAD_MS), shownAt + HARD_MS);
+      arm();
+    });
   }
 
   function safeSameOriginUrl(value) {

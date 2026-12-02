@@ -2,11 +2,18 @@ package ru.cbudu.sesameportal;
 
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
+import android.net.TrafficStats;
+import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -16,14 +23,18 @@ import android.widget.Toast;
 
 import androidx.activity.OnBackPressedCallback;
 
+import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebChromeClient;
+import com.getcapacitor.BridgeWebViewClient;
 import com.getcapacitor.WebViewListener;
 
-import java.util.Arrays;
-import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Нативная обёртка портала SesamePortal поверх WebView (Capacitor).
@@ -135,6 +146,23 @@ public class MainActivity extends BridgeActivity {
     private WebChromeClient.CustomViewCallback customViewCallback;
     private final ExecutorService downloadExecutor = Executors.newSingleThreadExecutor();
 
+    /** Ждём первый фрагмент видео после загрузки страницы DVR-плеера. */
+    private final AtomicBoolean mediaWatchArmed = new AtomicBoolean(false);
+    private final AtomicLong mediaWatchArmedAt = new AtomicLong(0L);
+    private final Handler mediaHandler = new Handler(Looper.getMainLooper());
+    private long mediaExpectedBytes = 0L;
+    private long mediaBaselineRx = 0L;
+    private int mediaPollAttempts = 0;
+    private WebView mediaWatchView = null;
+    private static final long MEDIA_WATCH_TTL_MS = 45000L;
+    private static final String MEDIA_TAG = "SesamePlayer";
+    /** Меньше этого фрагмент считаем служебным (init-сегмент fMP4 ~1 КБ). */
+    private static final int MIN_MEDIA_BYTES = 262144;
+    private static final int MEDIA_POLL_INTERVAL_MS = 120;
+    private static final int MEDIA_POLL_MAX = 400;
+    /** Между готовым фрагментом и первым кадром — доли секунды. */
+    private static final long FIRST_FRAME_DELAY_MS = 900L;
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -149,6 +177,7 @@ public class MainActivity extends BridgeActivity {
         showSplash();
         setupFullscreenVideo(webView);
         setupDownloadListener(webView);
+        setupPlayerFirstFrameWatch(webView);
         setupBackButton();
     }
 
@@ -228,6 +257,136 @@ public class MainActivity extends BridgeActivity {
                 }
             })
             .start();
+    }
+
+    // endregion
+
+    // region Первый кадр DVR-плеера
+
+    /**
+     * Плеер DVR живёт в кросс-доменном iframe: из JS портала момент появления
+     * первого кадра не виден, поэтому заглушка «Буферизация потока» висит по
+     * таймеру. Зато WebView видит сетевые запросы iframe: ловим запрос первого
+     * видеофрагмента HLS и следим за фактическим приёмом байт. Фрагмент получен
+     * — сообщаем странице, и заглушка убирается по факту загрузки, а не по
+     * часам. Сам трафик не перехватываем: видео грузит штатный WebView.
+     */
+    private void setupPlayerFirstFrameWatch(WebView webView) {
+        Bridge bridge = getBridge();
+        if (bridge == null) return;
+        if (bridge.getWebViewClient() instanceof DvrMediaWebViewClient) return;
+        bridge.setWebViewClient(new DvrMediaWebViewClient(bridge));
+    }
+
+    private static boolean isPlayerPagePath(String path) {
+        if (path == null) return false;
+        String lower = path.toLowerCase(Locale.ROOT);
+        // DVR отдаёт плеер как /<stream>/embed.html (см. AppViewerTrait::embedUrl).
+        return lower.endsWith("/embed.html") || lower.endsWith("/player");
+    }
+
+    private static boolean isMediaFragmentPath(String path) {
+        if (path == null || !path.startsWith("/dvr/")) return false;
+        String lower = path.toLowerCase(Locale.ROOT);
+        return lower.endsWith(".mp4") || lower.endsWith(".m4s") || lower.endsWith(".ts") || lower.endsWith(".aac");
+    }
+
+    private final class DvrMediaWebViewClient extends BridgeWebViewClient {
+
+        DvrMediaWebViewClient(Bridge bridge) {
+            super(bridge);
+        }
+
+        @Override
+        public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+            Uri uri = request.getUrl();
+            String path = uri != null ? uri.getPath() : null;
+            if (isPlayerPagePath(path)) {
+                // Плеер (пере)загрузился — ждём первый фрагмент видео.
+                mediaWatchArmed.set(true);
+                mediaWatchArmedAt.set(System.currentTimeMillis());
+            } else if (isMediaFragmentPath(path) && mediaWatchArmed.get()
+                    && System.currentTimeMillis() - mediaWatchArmedAt.get() < MEDIA_WATCH_TTL_MS) {
+                long[] range = requestedRange(request);
+                if (range != null && range[1] >= range[0] && range[1] - range[0] + 1 >= MIN_MEDIA_BYTES) {
+                    startDownloadWatch(view, range[1] - range[0] + 1);
+                }
+            }
+            return super.shouldInterceptRequest(view, request);
+        }
+    }
+
+    /** Заголовок Range вида "bytes=1232-4071058" -> {start, end}; end = -1 если открыт. */
+    private static long[] requestedRange(WebResourceRequest request) {
+        for (Map.Entry<String, String> header : request.getRequestHeaders().entrySet()) {
+            if (header.getKey() == null || !header.getKey().equalsIgnoreCase("range")) continue;
+            String value = header.getValue();
+            if (value == null) continue;
+            int eq = value.indexOf('=');
+            if (eq < 0) continue;
+            String spec = value.substring(eq + 1).trim();
+            int dash = spec.indexOf('-');
+            if (dash <= 0) continue;
+            try {
+                long start = Long.parseLong(spec.substring(0, dash).trim());
+                String endText = spec.substring(dash + 1).trim();
+                long end = endText.isEmpty() ? -1L : Long.parseLong(endText);
+                return new long[] { start, end };
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Фрагмент пошёл в WebView — считаем принятые приложением байты. Другого
+     * способа узнать конец загрузки у кросс-доменного iframe нет.
+     */
+    private void startDownloadWatch(WebView view, long expectedBytes) {
+        if (!mediaWatchArmed.compareAndSet(true, false)) return;
+        mediaWatchView = view;
+        mediaExpectedBytes = expectedBytes;
+        mediaPollAttempts = 0;
+        mediaBaselineRx = currentRxBytes();
+        Log.i(MEDIA_TAG, "fragment download started, expect=" + expectedBytes);
+        mediaHandler.removeCallbacks(mediaPoll);
+        mediaHandler.postDelayed(mediaPoll, MEDIA_POLL_INTERVAL_MS);
+    }
+
+    private final Runnable mediaPoll = new Runnable() {
+        @Override
+        public void run() {
+            long received = currentRxBytes() - mediaBaselineRx;
+            if (received >= mediaExpectedBytes * 97 / 100) {
+                Log.i(MEDIA_TAG, "fragment received, rx=" + received);
+                notifyMediaReady(mediaWatchView, FIRST_FRAME_DELAY_MS);
+                return;
+            }
+            if (++mediaPollAttempts > MEDIA_POLL_MAX) {
+                Log.w(MEDIA_TAG, "fragment wait timeout, rx=" + received);
+                return;
+            }
+            mediaHandler.postDelayed(this, MEDIA_POLL_INTERVAL_MS);
+        }
+    };
+
+    private static long currentRxBytes() {
+        long total = TrafficStats.getUidRxBytes(android.os.Process.myUid());
+        if (total <= 0) total = TrafficStats.getTotalRxBytes();
+        return total < 0 ? 0 : total;
+    }
+
+    private void notifyMediaReady(WebView webView, long delayMs) {
+        if (webView == null) return;
+        webView.postDelayed(() -> {
+            try {
+                webView.evaluateJavascript(
+                    "window.sesamePlayerBuffering && window.sesamePlayerBuffering.mediaReady()", null);
+            } catch (Exception ignored) {
+                // страница могла смениться
+            }
+        }, delayMs);
     }
 
     // endregion
