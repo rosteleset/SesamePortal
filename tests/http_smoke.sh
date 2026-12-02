@@ -66,6 +66,15 @@ return [
     'db_dsn' => getenv('SESAME_PORTAL_DB_DSN') ?: null,
     'db_user' => getenv('SESAME_PORTAL_DB_USER') ?: null,
     'db_password' => getenv('SESAME_PORTAL_DB_PASSWORD') ?: null,
+    // Android-обёртка (TWA): отпечаток подписи валидный, «мусор» отфильтровать
+    // должен сам ответ assetlinks.
+    'twa' => [
+        'package_id' => 'ru.cbudu.sesameportal',
+        'fingerprints' => [
+            'AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99',
+            'not-a-fingerprint',
+        ],
+    ],
 ];
 PHP
 
@@ -514,6 +523,16 @@ php -r 'require getenv("ROOT")."/app/Portal.php"; echo \SesamePortal\DB::setting
 manifest_response="$(curl -fsS "http://127.0.0.1:$PORT/manifest.json")"
 printf "%s" "$manifest_response" | grep -q '"name":"Smoke Brand Portal"'
 printf "%s" "$manifest_response" | grep -q '"sizes":"512x512"'
+
+# Digital Asset Links: публичный JSON для Android-обёртки, пакет и отпечаток
+# подписи из конфига, «мусорный» отпечаток отфильтрован.
+assetlinks_headers="$(curl -sS -D - "http://127.0.0.1:$PORT/.well-known/assetlinks.json")"
+printf "%s" "$assetlinks_headers" | grep -qi "content-type: application/json"
+printf "%s" "$assetlinks_headers" | grep -q '"namespace":"android_app"'
+printf "%s" "$assetlinks_headers" | grep -q '"package_name":"ru.cbudu.sesameportal"'
+printf "%s" "$assetlinks_headers" | grep -q 'AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99'
+! printf "%s" "$assetlinks_headers" | grep -q 'not-a-fingerprint'
+! printf "%s" "$assetlinks_headers" | grep -qi 'login'
 
 # Своя иконка: сервер принимает PNG (ресайз по центру делает браузер), отдаёт по /branding/.
 php -r '

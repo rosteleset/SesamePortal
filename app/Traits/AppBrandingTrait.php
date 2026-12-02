@@ -248,6 +248,50 @@ trait AppBrandingTrait
     }
 
     /**
+     * Digital Asset Links для Android-обёртки (Trusted Web Activity): связывает
+     * подпись APK с доменом портала, чтобы Chrome открывал PWA полноэкранно —
+     * без адресной строки и плашки о непроверенном приложении.
+     *
+     * Отдаётся публичным маршрутом /.well-known/assetlinks.json (см. App::run):
+     * файл читает браузер на устройстве до входа в портал. Пакет и отпечатки
+     * сертификатов подписи задаются в конфиге (секция 'twa'), пока не заданы — 404.
+     */
+    private static function assetLinksResponse(): void
+    {
+        $twa = Config::get('twa');
+        $packageId = is_array($twa) ? trim((string)($twa['package_id'] ?? '')) : '';
+        $fingerprints = [];
+        if (is_array($twa) && is_array($twa['fingerprints'] ?? null)) {
+            foreach ($twa['fingerprints'] as $value) {
+                $value = strtoupper(trim((string)$value));
+                // 32 байта в формате «XX:XX:…» (64 hex-символа + 31 двоеточие).
+                if (preg_match('/^[0-9A-F]{2}(?::[0-9A-F]{2}){31}$/', $value) === 1) {
+                    $fingerprints[] = $value;
+                }
+            }
+        }
+        if ($packageId === '' || $fingerprints === []) {
+            http_response_code(404);
+            header('Content-Type: text/plain; charset=utf-8');
+            echo 'assetlinks not configured';
+            return;
+        }
+
+        $statements = [[
+            'relation' => ['delegate_permission/common.handle_all_urls'],
+            'target' => [
+                'namespace' => 'android_app',
+                'package_name' => $packageId,
+                'sha256_cert_fingerprints' => array_values(array_unique($fingerprints)),
+            ],
+        ]];
+        $json = json_encode($statements, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '[]';
+        header('Content-Type: application/json; charset=utf-8');
+        header('Content-Length: ' . (string)strlen($json));
+        echo $json;
+    }
+
+    /**
      * Версия манифеста для ?v= в <link rel=manifest>: меняется при смене
      * названия или любого из загруженных слотов.
      */

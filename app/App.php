@@ -55,6 +55,12 @@ final class App
             self::manifestJsonResponse();
             return;
         }
+        // Digital Asset Links для Android-обёртки (TWA): публичен, т.к. проверяется
+        // браузером на устройстве до входа в портал.
+        if ($path === '/.well-known/assetlinks.json') {
+            self::assetLinksResponse();
+            return;
+        }
 
         match ($path) {
             '/login' => self::login(),

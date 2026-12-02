@@ -33,4 +33,13 @@ return [
     'smtp_security' => 'ssl',
     'smtp_from_email' => '',
     'smtp_from_name' => 'Портал Артел МиК',
+    // Android-обёртка PWA (Trusted Web Activity): данные для публичного
+    // /.well-known/assetlinks.json. package_id — applicationId APK,
+    // fingerprints — SHA-256 отпечатки сертификатов подписи (keytool -list -v).
+    'twa' => [
+        'package_id' => 'ru.cbudu.sesameportal',
+        'fingerprints' => [
+            // 'CC:5D:20:8A:...',
+        ],
+    ],
 ];

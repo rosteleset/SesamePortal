@@ -336,6 +336,52 @@ final class DvrClient
         return self::apiRequest($serverId, 'GET', '/api/streams', null, 20);
     }
 
+    /**
+     * Живые статусы потоков сервера для таблицы камер. Использует /api/streams
+     * и кэширует только этот блок в last_metrics_json, не выдавая старые
+     * version/status за свежие данные.
+     *
+     * @return list<array<string,mixed>>
+     */
+    public static function serverStreamStatuses(int $serverId, int $ttlSeconds = 45): array
+    {
+        $server = Repo::server($serverId);
+        if (!$server || (int)($server['blocked'] ?? 0) === 1) {
+            return [];
+        }
+
+        $token = Crypto::decrypt($server['management_token_enc'] ?? null);
+        if ($token === '') {
+            return [];
+        }
+
+        $metrics = json_decode((string)($server['last_metrics_json'] ?? ''), true);
+        $metrics = is_array($metrics) ? $metrics : [];
+        $cachedStreams = $metrics['streams']['streams'] ?? null;
+        $streamsFetchedAt = (int)($metrics['streamsFetchedAt'] ?? 0);
+        if (is_array($cachedStreams) && $streamsFetchedAt > 0 && (time() - $streamsFetchedAt) <= max(1, $ttlSeconds)) {
+            return $cachedStreams;
+        }
+
+        $result = self::request('GET', rtrim((string)$server['base_url'], '/') . '/api/streams', $token, null, 8);
+        if ((int)$result['status'] < 200 || (int)$result['status'] >= 300) {
+            return is_array($cachedStreams) ? $cachedStreams : [];
+        }
+
+        $decoded = json_decode((string)$result['body'], true);
+        $streams = is_array($decoded) && is_array($decoded['streams'] ?? null) ? $decoded['streams'] : null;
+        if (!is_array($streams)) {
+            return is_array($cachedStreams) ? $cachedStreams : [];
+        }
+
+        $metrics['streams'] = $decoded;
+        $metrics['streamsFetchedAt'] = time();
+        DB::pdo()->prepare('UPDATE dvr_servers SET last_metrics_json = ? WHERE id = ?')
+            ->execute([json_encode($metrics, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), $serverId]);
+
+        return $streams;
+    }
+
     public static function listAgents(int $serverId): array
     {
         return self::apiRequest($serverId, 'GET', '/api/agents');

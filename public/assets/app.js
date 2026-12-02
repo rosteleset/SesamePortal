@@ -596,7 +596,7 @@
         sessionStorage.setItem(stateKey, JSON.stringify({
           before: sentinel.hidden ? "" : (sentinel.dataset.playerEventsBefore || ""),
           scrollTop: Math.round(grid.scrollTop),
-          cards: grid.querySelectorAll("a.player-event").length,
+          cards: grid.querySelectorAll(".player-event").length,
           end: !!sentinel.hidden
         }));
       } catch (error) {
@@ -638,7 +638,7 @@
 
     // Сервер рисует дни/время в своей таймзоне; перегруппируем под устройство.
     function regroupToDeviceTime() {
-      const cards = Array.from(grid.querySelectorAll("a.player-event"));
+      const cards = Array.from(grid.querySelectorAll(".player-event"));
       if (!cards.length) return;
       grid.querySelectorAll(".player-events-day").forEach((header) => header.remove());
       let key = "";
@@ -673,8 +673,10 @@
         header.textContent = dayLabelOfDay(when);
         grid.appendChild(header);
       }
+      const card = document.createElement("div");
+      card.className = "player-event";
       const link = document.createElement("a");
-      link.className = "player-event";
+      link.className = "player-event-link";
       link.href = event.href || "#";
       const img = document.createElement("img");
       img.src = event.preview || "";
@@ -694,8 +696,9 @@
       downloadButton.setAttribute("aria-label", "Скачать отрезок");
       downloadButton.title = "Скачать отрезок";
       downloadButton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>';
-      link.append(img, clock, downloadButton);
-      grid.appendChild(link);
+      link.append(img, clock);
+      card.append(link, downloadButton);
+      grid.appendChild(card);
     }
 
     function sentinelInZone() {
@@ -798,7 +801,7 @@
     // Восстановление ленты после перехода/возврата.
     const saved = readState();
     if (saved && !saved.end && saved.before) {
-      const currentCards = grid.querySelectorAll("a.player-event").length;
+      const currentCards = grid.querySelectorAll(".player-event").length;
       const currentBefore = parseInt(sentinel.dataset.playerEventsBefore || "0", 10);
       const savedBefore = parseInt(saved.before, 10);
       const needDepth = Number.isFinite(savedBefore) && Number.isFinite(currentBefore) && savedBefore < currentBefore;
@@ -838,7 +841,8 @@
       // (цель обычно «/»), а не отматывать только один шаг истории,
       // особенно после обновления плеера по событиям через replaceState.
       if (targetUrl.pathname === "/") {
-        window.location.assign(relativeUrl(targetUrl));
+        // replace, чтобы в истории не оставалась страница плеера.
+        window.location.replace(relativeUrl(targetUrl));
         return;
       }
 
@@ -853,16 +857,52 @@
   }
 
   if (document.body.classList.contains("player-view")) {
-    let guardHandled = false;
-    try {
-      history.pushState({ sesamePlayerGuard: true }, "", location.href);
-    } catch (_error) {
-      // История недоступна — экранная кнопка всё равно ведёт на «/».
-    }
+    const armPlayerBackGuard = () => {
+      if (!document.body.classList.contains("player-view")) return;
+      try {
+        history.pushState({ sesamePlayerGuard: true }, "", location.href);
+      } catch (_error) {
+        // История недоступна — экранная кнопка всё равно ведёт на «/».
+      }
+    };
+
+    // Системная кнопка/жест «Назад» на странице плеера всегда уводит
+    // на главную «Камеры», а не на предыдущий event/состояние.
     window.addEventListener("popstate", () => {
-      if (guardHandled) return;
-      guardHandled = true;
-      window.location.assign("/");
+      if (!document.body.classList.contains("player-view")) return;
+      window.location.replace("/");
+    });
+
+    // Navigation API перехватывает и переходы между документами (старые
+    // записи истории от полных перезагрузок), где popstate уже не срабатывает.
+    if (window.navigation && typeof window.navigation.addEventListener === "function") {
+      window.navigation.addEventListener("navigate", (event) => {
+        if (!document.body.classList.contains("player-view")) return;
+        if (event.navigationType !== "traverse") return;
+        const currentIndex = Number(window.navigation.currentEntry?.index);
+        const destIndex = Number(event.destination?.index);
+        if (Number.isFinite(currentIndex) && Number.isFinite(destIndex) && destIndex >= currentIndex) {
+          return; // вперёд не перехватываем
+        }
+        let destPath = "";
+        try {
+          destPath = new URL(event.destination.url, location.href).pathname;
+        } catch (_error) {
+          destPath = "";
+        }
+        if (destPath === "/") return;
+        event.intercept({
+          handler: async () => {
+            window.location.replace("/");
+          }
+        });
+      });
+    }
+    armPlayerBackGuard();
+    window.addEventListener("pageshow", (event) => {
+      if (event.persisted && document.body.classList.contains("player-view")) {
+        armPlayerBackGuard();
+      }
     });
   }
 
@@ -1006,7 +1046,14 @@
         const nextSrc = nextFrame ? nextFrame.getAttribute("src") : null;
         if (!nextSrc) throw new Error("player frame not found");
 
-        frame.src = nextSrc;
+        // replace() не добавляет запись в историю iframe. Иначе при фокусе
+        // на видео системный «Назад» уходит в историю встроенного плеера
+        // и показывает предыдущее событие вместо главного экрана.
+        try {
+          frame.contentWindow.location.replace(nextSrc);
+        } catch (_error) {
+          frame.src = nextSrc;
+        }
 
         history.replaceState({ playerPageUrl: playerUrl }, "", playerUrl);
       } catch (_error) {
@@ -1046,7 +1093,7 @@
       const downloadButton = event.target && event.target.closest ? event.target.closest(".player-event-download") : null;
       if (downloadButton) return;
 
-      const link = event.target && event.target.closest ? event.target.closest("a.player-event") : null;
+      const link = event.target && event.target.closest ? event.target.closest("a.player-event-link") : null;
       if (!link) return;
 
       const href = link.getAttribute("href");

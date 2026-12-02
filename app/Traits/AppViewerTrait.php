@@ -373,11 +373,13 @@ trait AppViewerTrait
                 $dayKey = (string)$card['dayKey'];
                 $html .= '<div class="player-events-day">' . Util::h((string)$card['dayLabel']) . '</div>';
             }
-            $html .= '<a class="player-event" href="' . Util::h((string)$card['href']) . '">';
+            $html .= '<div class="player-event">';
+            $html .= '<a class="player-event-link" href="' . Util::h((string)$card['href']) . '">';
             $html .= '<img src="' . Util::h((string)$card['preview']) . '" alt="" loading="lazy" decoding="async">';
             $html .= '<span class="player-event-time"><time datetime="' . Util::h((string)$card['iso']) . '">' . Util::h((string)$card['timeLabel']) . '</time></span>';
-            $html .= '<button type="button" class="player-event-download" data-download-url="' . Util::h((string)$card['download']) . '" aria-label="' . Util::h(self::t('player.eventDownload', 'Скачать отрезок')) . '" title="' . Util::h(self::t('player.eventDownload', 'Скачать отрезок')) . '">' . self::icon('download') . '</button>';
             $html .= '</a>';
+            $html .= '<button type="button" class="player-event-download" data-download-url="' . Util::h((string)$card['download']) . '" aria-label="' . Util::h(self::t('player.eventDownload', 'Скачать отрезок')) . '" title="' . Util::h(self::t('player.eventDownload', 'Скачать отрезок')) . '">' . self::icon('download') . '</button>';
+            $html .= '</div>';
         }
         $html .= '</div>' . $sentinel . '</section>';
         return $html;

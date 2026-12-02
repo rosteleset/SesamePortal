@@ -854,12 +854,200 @@ trait AppRenderTrait
         }
         $stmt->execute();
         return [
-            'rows' => $stmt->fetchAll(),
+            'rows' => self::attachCameraStatuses($stmt->fetchAll()),
             'total' => $total,
             'page' => $page,
             'pageSize' => $pageSize,
             ...$filters,
         ];
+    }
+
+    /**
+     * Добавляет к камерам реальный статус архива из /api/streams DVR.
+     * Один запрос на сервер (с TTL), затем ищем поток по техническому имени.
+     */
+    private static function attachCameraStatuses(array $rows): array
+    {
+        if (!$rows) {
+            return $rows;
+        }
+
+        $serverIds = [];
+        foreach ($rows as $row) {
+            $serverId = (int)($row['server_id'] ?? 0);
+            if ($serverId > 0) {
+                $serverIds[$serverId] = true;
+            }
+        }
+
+        $streamsByServer = [];
+        foreach (array_keys($serverIds) as $serverId) {
+            $lookup = [];
+            foreach (DvrClient::serverStreamStatuses((int)$serverId) as $stream) {
+                if (!is_array($stream)) {
+                    continue;
+                }
+                $name = (string)($stream['name'] ?? '');
+                $display = (string)($stream['displayName'] ?? $stream['title'] ?? '');
+                if ($name !== '') {
+                    $lookup[$name] = $stream;
+                }
+                if ($display !== '' && !isset($lookup[$display])) {
+                    $lookup[$display] = $stream;
+                }
+            }
+            $streamsByServer[(int)$serverId] = $lookup;
+        }
+
+        foreach ($rows as &$row) {
+            $serverId = (int)($row['server_id'] ?? 0);
+            $lookup = $streamsByServer[$serverId] ?? [];
+            $streamName = (string)($row['dvr_stream_name'] ?: ($row['name'] ?? ''));
+            $stream = $lookup[$streamName] ?? $lookup[(string)($row['name'] ?? '')] ?? null;
+            $row['camera_status'] = self::cameraArchiveStatus($row, $stream);
+        }
+        unset($row);
+
+        return $rows;
+    }
+
+    /**
+     * @return array{state:string,label:string,title:string}
+     */
+    private static function cameraArchiveStatus(array $camera, ?array $stream): array
+    {
+        if ((int)($camera['blocked'] ?? 0) === 1) {
+            return [
+                'state' => 'off',
+                'label' => self::t('cameraStatus.off', 'Выключена'),
+                'title' => self::t('cameraStatus.offHint', 'Камера выключена в портале'),
+            ];
+        }
+        if ($stream === null) {
+            return [
+                'state' => 'unknown',
+                'label' => self::t('cameraStatus.unknown', 'Нет данных'),
+                'title' => self::t('cameraStatus.unknownHint', 'DVR не вернул статус потока'),
+            ];
+        }
+
+        $streamEnabled = !array_key_exists('enabled', $stream) || self::truthyStatusValue($stream['enabled']);
+        $sourceEnabled = !array_key_exists('sourceEnabled', $stream) || self::truthyStatusValue($stream['sourceEnabled']);
+        $runtimeDesired = !array_key_exists('runtimeDesired', $stream) || self::truthyStatusValue($stream['runtimeDesired']);
+        $running = !array_key_exists('running', $stream) || self::truthyStatusValue($stream['running']);
+        if (!$streamEnabled || !$sourceEnabled || !$runtimeDesired || !$running) {
+            return [
+                'state' => 'off',
+                'label' => self::t('cameraStatus.off', 'Выключена'),
+                'title' => self::t('cameraStatus.offHint', 'Поток камеры выключен на DVR'),
+            ];
+        }
+
+        $producerStatus = strtolower(trim((string)($stream['producerStatus'] ?? '')));
+        if ($producerStatus !== '' && $producerStatus !== 'running') {
+            $reason = trim((string)($stream['lastProducerFailureReason'] ?? ''));
+            return [
+                'state' => 'noSignal',
+                'label' => self::t('cameraStatus.noSignal', 'Нет сигнала'),
+                'title' => $reason !== '' ? $reason : self::t('cameraStatus.noSignalHint', 'DVR не получает сигнал с камеры'),
+            ];
+        }
+
+        if ((int)($camera['archive_enabled'] ?? 1) !== 1) {
+            return [
+                'state' => 'disabled',
+                'label' => self::t('cameraStatus.disabled', 'Архив отключён'),
+                'title' => self::t('cameraStatus.disabledHint', 'Запись архива отключена в настройках камеры'),
+            ];
+        }
+
+        $archive = is_array($stream['archiveStatus'] ?? null) ? $stream['archiveStatus'] : [];
+        $enabled = !array_key_exists('enabled', $archive) || self::truthyStatusValue($archive['enabled']);
+        if (!$enabled) {
+            return [
+                'state' => 'disabled',
+                'label' => self::t('cameraStatus.disabled', 'Архив отключён'),
+                'title' => self::t('cameraStatus.disabledHint', 'Запись архива отключена в настройках камеры'),
+            ];
+        }
+
+        $active = self::truthyStatusValue($archive['activeWriting'] ?? false);
+        $fresh = self::truthyStatusValue($archive['archiveFresh'] ?? false);
+        $lag = isset($archive['lagSeconds']) && is_numeric($archive['lagSeconds']) ? (int)$archive['lagSeconds'] : null;
+        $latest = isset($archive['latestUnix']) && is_numeric($archive['latestUnix']) ? (int)$archive['latestUnix'] : null;
+        $reason = trim((string)($archive['reason'] ?? ''));
+        $message = trim((string)($archive['message'] ?? ''));
+
+        $details = [];
+        if ($lag !== null) {
+            $details[] = sprintf(self::t('cameraStatus.lag', 'Отставание: %d с'), $lag);
+        }
+        if ($latest !== null && $latest > 0) {
+            try {
+                $latestText = (new DateTimeImmutable('@' . $latest))
+                    ->setTimezone(new \DateTimeZone((string)Config::get('timezone', 'UTC')))
+                    ->format('d.m.Y H:i:s');
+            } catch (\Throwable) {
+                $latestText = date('d.m.Y H:i:s', $latest);
+            }
+            $details[] = self::t('cameraStatus.latest', 'Последняя запись:') . ' ' . $latestText;
+        }
+        if ($reason !== '') {
+            $details[] = $reason;
+        }
+        if ($message !== '') {
+            $details[] = $message;
+        }
+
+        if ($active && $fresh) {
+            return [
+                'state' => 'recording',
+                'label' => self::t('cameraStatus.recording', 'Пишется'),
+                'title' => $details ? implode(' · ', $details) : self::t('cameraStatus.recordingHint', 'Архив пишется'),
+            ];
+        }
+        if ($active) {
+            return [
+                'state' => 'lagging',
+                'label' => self::t('cameraStatus.lagging', 'Отстаёт'),
+                'title' => $details ? implode(' · ', $details) : self::t('cameraStatus.laggingHint', 'Архив пишется с задержкой'),
+            ];
+        }
+
+        return [
+            'state' => 'stopped',
+            'label' => self::t('cameraStatus.stopped', 'Не пишется'),
+            'title' => $details ? implode(' · ', $details) : self::t('cameraStatus.stoppedHint', 'DVR не пишет архив'),
+        ];
+    }
+
+    private static function truthyStatusValue(mixed $value): bool
+    {
+        if (is_bool($value)) {
+            return $value;
+        }
+        if (is_int($value) || is_float($value)) {
+            return (int)$value !== 0;
+        }
+        return in_array(strtolower(trim((string)$value)), ['1', 'true', 'yes', 'on'], true);
+    }
+
+    private static function cameraStatusCell(mixed $value): void
+    {
+        $status = is_array($value) ? $value : [];
+        $state = (string)($status['state'] ?? 'unknown');
+        $label = (string)($status['label'] ?? self::t('cameraStatus.unknown', 'Нет данных'));
+        $title = (string)($status['title'] ?? '');
+        $class = match ($state) {
+            'recording' => 'success',
+            'lagging' => 'warn',
+            'off' => 'muted',
+            'noSignal' => 'danger',
+            'stopped' => 'danger',
+            'disabled' => 'muted',
+            default => 'info',
+        };
+        echo '<td><span class="pill ' . Util::h($class) . '" title="' . Util::h($title) . '">' . Util::h($label) . '</span></td>';
     }
 
     private static function cameraListFilters(): array
@@ -1248,6 +1436,11 @@ trait AppRenderTrait
                 return;
             }
             echo '<td><span class="pill"><span class="pill-strong">' . Util::h(self::t('users.subPill', 'суб')) . '</span> · ' . Util::h($owner) . '</span></td>';
+            return;
+        }
+
+        if ($column === 'camera_status') {
+            self::cameraStatusCell($value);
             return;
         }
 

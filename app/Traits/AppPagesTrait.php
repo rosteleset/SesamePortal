@@ -2329,7 +2329,7 @@ trait AppPagesTrait
                     self::smallPostFormClose();
                 }
             }
-            self::table(self::t('cameras.title', 'Камеры'), ['name', 'server_name', 'dvr_control_mode', 'agent_id', 'agent_camera_id', 'retention_days', 'archive_enabled', 'last_sync_message'], $cameras, '/admin/cameras', true, $list);
+            self::table(self::t('cameras.title', 'Камеры'), ['name', 'server_name', 'dvr_control_mode', 'agent_id', 'agent_camera_id', 'retention_days', 'archive_enabled', 'camera_status', 'last_sync_message'], $cameras, '/admin/cameras', true, $list);
             echo '</div>';
         });
     }

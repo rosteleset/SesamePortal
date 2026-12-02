@@ -3805,6 +3805,13 @@ body.player-view.player-landscape .player-stage {
     overflow: hidden;
     min-height: 0;
   }
+
+  .player-event-link {
+    display: block;
+    color: inherit;
+    text-decoration: none;
+  }
+
   .player-event img {
     display: block;
     width: 100%;
