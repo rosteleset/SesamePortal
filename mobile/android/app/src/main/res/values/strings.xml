@@ -1,0 +1,8 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Портал Артел МиК</string>
+    <string name="launcher_label">Портал</string>
+    <string name="title_activity_main">Портал</string>
+    <string name="package_name">ru.cbudu.sesameportal</string>
+    <string name="custom_url_scheme">ru.cbudu.sesameportal</string>
+</resources>

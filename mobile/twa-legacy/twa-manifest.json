@@ -1,0 +1,44 @@
+{
+  "packageId": "ru.cbudu.sesameportal",
+  "host": "portal.cbudu.ru",
+  "name": "Портал Артел МиК",
+  "launcherName": "Портал",
+  "display": "standalone",
+  "themeColor": "#161616",
+  "themeColorDark": "#161616",
+  "navigationColor": "#161616",
+  "navigationColorDark": "#000000",
+  "navigationDividerColor": "#161616",
+  "navigationDividerColorDark": "#000000",
+  "backgroundColor": "#121212",
+  "enableNotifications": false,
+  "enableSiteSettingsShortcut": true,
+  "startUrl": "/",
+  "iconUrl": "https://portal.cbudu.ru/branding/icon-512.png?v=1791222685",
+  "maskableIconUrl": "https://portal.cbudu.ru/branding/icon-512-maskable.png?v=1791222353",
+  "splashScreenFadeOutDuration": 300,
+  "signingKey": {
+    "path": "/mnt/10TB/SesamePortal/android/keystore/sesame-portal.keystore",
+    "alias": "sesame-portal"
+  },
+  "appVersionCode": 1,
+  "appVersion": "1.0.0",
+  "shortcuts": [],
+  "generatorApp": "bubblewrap-cli",
+  "webManifestUrl": "https://portal.cbudu.ru/manifest.json",
+  "fallbackType": "customtabs",
+  "minSdkVersion": 28,
+  "orientation": "any",
+  "fingerprints": [
+    {
+      "name": "sesame-portal-keystore",
+      "value": "CC:5D:20:8A:97:35:2E:0B:F5:3E:A4:A4:7A:F8:59:65:7B:9D:02:15:93:9B:74:4E:20:68:86:2F:8B:21:59:B6"
+    }
+  ],
+  "additionalTrustedOrigins": [],
+  "retainedBundles": [],
+  "features": {},
+  "alphaDependencies": {
+    "enabled": false
+  }
+}

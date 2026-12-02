@@ -1,0 +1,27 @@
+# Зависимости npm
+node_modules/
+
+# Keystore подписи — не в git (лежит локально и на машине сборки)
+keystore/
+
+# Gradle / Android build
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/gradle.properties
+android/capacitor.build.gradle
+android/capacitor.settings.gradle
+android/app/src/main/assets/public/
+android/app/src/main/assets/capacitor.config.json
+android/app/src/main/assets/capacitor.build.json
+android/app/src/main/assets/capacitor.plugins.json
+
+# Артефакты сборки
+*.apk
+*.aab
+*.keystore
+*.jks
+*.p12
+android/keystore/
+!keystore/.gitkeep

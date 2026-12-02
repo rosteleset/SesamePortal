@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Портал Артел МиК</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center;
+         background:#121212; color:#e6e6e6; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .card { max-width: 34rem; padding: 2rem; text-align:center; }
+  h1 { font-size:1.25rem; font-weight:600; margin:0 0 .75rem; }
+  p { color:#9a9a9a; line-height:1.5; margin:0 0 1.5rem; }
+  #retry { background:#c8901a; color:#121212; border:0; border-radius:.6rem; padding:.8rem 1.6rem;
+           font-size:1rem; font-weight:600; cursor:pointer; }
+  #retry:active { opacity:.85; }
+  #status { font-size:.85rem; color:#6f6f6f; margin-top:1.25rem; min-height:1.2em; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>Сервер портала недоступен</h1>
+    <p>Проверьте подключение к интернету и доступность portal.cbudu.ru, затем повторите попытку.</p>
+    <button id="retry">Повторить</button>
+    <div id="status"></div>
+  </div>
+  <script>
+    var PORTAL = 'https://portal.cbudu.ru/';
+    var going = false;
+    function goToPortal() {
+      if (going) return;
+      going = true;
+      window.location.replace(PORTAL);
+    }
+    document.getElementById('retry').addEventListener('click', goToPortal);
+    // Как только сеть вернётся — переходим на портал автоматически.
+    window.addEventListener('online', function () {
+      document.getElementById('status').textContent = 'Сеть доступна — открытие портала…';
+      setTimeout(goToPortal, 1000);
+    });
+    if (navigator.onLine) {
+      document.getElementById('status').textContent = 'Сеть доступна — открываем портал…';
+      setTimeout(goToPortal, 1500);
+    }
+  </script>
+</body>
+</html>
