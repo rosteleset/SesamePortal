@@ -115,6 +115,27 @@ $pdo->exec('UPDATE portal_sessions SET last_seen=0');
 expectSession(!PortalSessions::lookup($second) && Auth::login('user','test-only-password',true), 'Idle slots expire');
 $current = Auth::user()['playback_token'];
 $active = PortalSessions::activeFor(1);
+$saved = $_COOKIE['sesame_portal_remember'];
+$pdo->exec("CREATE TRIGGER reject_test_session BEFORE INSERT ON portal_sessions BEGIN SELECT RAISE(ABORT,'test admission failure'); END");
+try {
+    PortalSessions::admit($user, null, true, null, [$active[0]['nonce']]);
+    throw new RuntimeException('Expected session insertion to fail');
+} catch (PDOException $e) {
+    expectSession(str_contains($e->getMessage(), 'test admission failure'), 'Expected insertion failure');
+}
+$pdo->exec('DROP TRIGGER reject_test_session');
+expectSession(PortalSessions::lookup($current) && PortalSessions::admit($user, $saved, false, null)[0] === $current,
+    'Failed replacement rolls back both the session revocation and remembered credential revocation');
+
+// New anonymous browser; expiry must not turn a verified password into an indefinite admission grant.
+$_SESSION = $_COOKIE = [];
+expectSession(!Auth::login('user', 'test-only-password') && Auth::$denial === 'limit', 'Interactive login gets a choice');
+$attempt = Auth::pendingSessionChoice()['nonce'];
+$_SESSION['session_choice']['expires'] = time() - 1;
+expectSession(!Auth::confirmSessionChoice($attempt, [$active[0]['nonce']]) && !Auth::pendingSessionChoice()
+    && PortalSessions::lookup($current), 'Expired choice cannot evict the incumbent');
+$_COOKIE['sesame_portal_remember'] = $saved;
+expectSession(Auth::user()['playback_token'] === $current, 'Incumbent device is still remembered');
 PortalSessions::revoke(1,$active[0]['nonce']);
 expectSession(Auth::user() === null && !PortalSessions::lookup($current) && Auth::user() === null, 'Revocation also invalidates remembered login');
 \SesamePortal\PortalSettings::setCallConfiguration(true, 'https://fixture.invalid/isdn', 'fixture', '+12025550199');

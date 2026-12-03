@@ -26,7 +26,7 @@ final class Csrf
             return;
         }
         $path = Util::path();
-        if ($path === '/login' && !in_array($_POST['action'] ?? '', ['call_check', 'call_cancel'], true)) {
+        if ($path === '/login' && !in_array($_POST['action'] ?? '', ['call_check', 'call_cancel', 'session_replace', 'session_cancel'], true)) {
             return;
         }
         if ($path === '/api/portal/v1' || str_starts_with($path, '/api/portal/v1/')) {

@@ -24,7 +24,7 @@ final class PortalSessions
 
     // Both admission and remember-cookie restoration take the same per-user lock.
     // A denied login rolls back without invalidating the caller's existing session.
-    public static function admit(array $user, ?string $remember, bool $newRemember, ?string $replace): array
+    public static function admit(array $user, ?string $remember, bool $interactive, ?string $replace, array $selected = []): array
     {
         $pdo = DB::pdo();
         $id = (int)$user['id'];
@@ -43,7 +43,7 @@ final class PortalSessions
             }
             $now = time();
             $rememberHash = $remember === null ? null : hash('sha256', $remember);
-            if ($rememberHash !== null && !$newRemember) {
+            if ($rememberHash !== null && !$interactive) {
                 $lookup = $pdo->prepare('SELECT r.credential_hash, s.nonce, s.last_seen FROM remembered_logins r
                     LEFT JOIN portal_sessions s ON s.remember_hash=r.token_hash WHERE r.user_id=? AND r.token_hash=?');
                 $lookup->execute([$id, $rememberHash]);
@@ -66,14 +66,22 @@ final class PortalSessions
                 $pdo->prepare('DELETE FROM portal_sessions WHERE user_id=? AND token_hash=?')->execute([$id, hash('sha256', $replace)]);
             }
             if ((int)$current['max_sessions'] > 0) {
-                $count = $pdo->prepare('SELECT COUNT(*) FROM portal_sessions WHERE user_id=?');
-                $count->execute([$id]);
-                if ((int)$count->fetchColumn() >= (int)$current['max_sessions']) {
-                    $pdo->rollBack();
-                    return [null, 'limit'];
+                $q = $pdo->prepare('SELECT nonce,last_seen,login_ip,browser FROM portal_sessions WHERE user_id=?
+                    ORDER BY last_seen DESC,nonce' . ($sqlite ? '' : ' FOR UPDATE'));
+                $q->execute([$id]);
+                $rows = $q->fetchAll();
+                $needed = count($rows) + 1 - (int)$current['max_sessions'];
+                if ($needed > 0) {
+                    if (!$interactive || count($selected) !== $needed
+                        || count(array_intersect(array_column($rows, 'nonce'), $selected)) !== $needed) {
+                        $pdo->rollBack();
+                        return $interactive ? [null, 'limit', ['rows' => $rows, 'needed' => $needed]] : [null, 'limit'];
+                    }
+                    foreach ($selected as $nonce) self::revokeInTransaction($pdo, $id, $nonce);
+                    Audit::logForUser($id, 'auth.sessions_replaced', 'count=' . $needed);
                 }
             }
-            if ($newRemember && $rememberHash !== null) {
+            if ($interactive && $rememberHash !== null) {
                 $pdo->prepare('INSERT INTO remembered_logins(token_hash,user_id,credential_hash,created_at) VALUES(?,?,?,?)')
                     ->execute([$rememberHash, $id, Auth::fingerprint($current), $now]);
             }
@@ -132,14 +140,18 @@ final class PortalSessions
         $pdo = DB::pdo();
         $pdo->beginTransaction();
         try {
-            // Removing the remembered credential also invalidates restored PHP sessions.
-            $pdo->prepare('DELETE FROM remembered_logins WHERE user_id=? AND token_hash IN
-                (SELECT remember_hash FROM portal_sessions WHERE user_id=? AND nonce=?)')->execute([$userId, $userId, $nonce]);
-            $pdo->prepare('DELETE FROM portal_sessions WHERE user_id=? AND nonce=?')->execute([$userId, $nonce]);
+            self::revokeInTransaction($pdo, $userId, $nonce);
             $pdo->commit();
         } catch (\Throwable $e) {
             $pdo->rollBack();
             throw $e;
         }
+    }
+
+    private static function revokeInTransaction(\PDO $pdo, int $userId, string $nonce): void
+    {
+        $pdo->prepare('DELETE FROM remembered_logins WHERE user_id=? AND token_hash IN
+            (SELECT remember_hash FROM portal_sessions WHERE user_id=? AND nonce=?)')->execute([$userId, $userId, $nonce]);
+        $pdo->prepare('DELETE FROM portal_sessions WHERE user_id=? AND nonce=?')->execute([$userId, $nonce]);
     }
 }

@@ -45,7 +45,7 @@ class Browser:
         self.client = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
 
     def req(self, path, **form):
-        data = urllib.parse.urlencode(form).encode() if form else None
+        data = urllib.parse.urlencode(form, doseq=True).encode() if form else None
         with self.client.open(self.base + path, data=data, timeout=10) as r:
             return r.read().decode()
 
@@ -125,6 +125,115 @@ class CallLogin(unittest.TestCase):
 
     def confirm(self, page):
         return self.member.req("/login", action="call_check", csrf=field(page, "csrf"), attempt=field(page, "attempt"))
+
+    def limit(self, n):
+        self.db.execute("UPDATE users SET max_sessions=? WHERE id=?", (n, self.uid))
+        self.db.commit()
+
+    @staticmethod
+    def select(browser, page, sessions=(), action="session_replace"):
+        return browser.req("/login", action=action, csrf=field(page, "csrf"), attempt=field(page, "attempt"),
+                           **{"sessions[]": sessions})
+
+    def test_select_after_call_and_revoke_remembered_device(self):
+        self.settings(isdn_enabled="on")
+        self.protect("member", self.uid, PHONE)
+        self.limit(1)
+        self.isdn.reply = (200, b"1")
+        self.confirm(self.member.login("member"))
+        other = Browser(self.base)
+        page = other.login("member")
+        self.assertNotIn('name="sessions[]"', page)
+        self.assertIn('value="call_check"', self.select(other, page))
+        page = other.req("/login", action="call_check", csrf=field(page, "csrf"), attempt=field(page, "attempt"))
+        nonce = field(page, r"sessions\[\]")
+        self.assertFalse(any(c.name == "sesame_portal_remember" for c in other.jar))
+        self.assertIn('name="password"', self.select(other, page, action="session_cancel"))
+        self.assertNotIn('name="password"', self.member.req("/"))
+        page = other.login("member")
+        page = other.req("/login", action="call_check", csrf=field(page, "csrf"), attempt=field(page, "attempt"))
+        with self.assertRaises(urllib.error.HTTPError) as err:
+            other.req("/login", action="session_replace", attempt=field(page, "attempt"), **{"sessions[]": nonce})
+        self.assertEqual(err.exception.code, 419)
+        err.exception.close()
+        calls = len(self.isdn.calls)
+        old_cookie = next(c for c in self.member.jar if c.name == "sesame_portal_remember")
+        self.assertNotIn('name="attempt"', self.select(other, page, [nonce]))
+        self.assertEqual(len(self.isdn.calls), calls)
+        self.assertTrue(any(c.name == "sesame_portal_remember" for c in other.jar))
+        self.assertIn('name="password"', self.member.req("/"))
+        self.member.jar.clear()
+        self.member.jar.set_cookie(old_cookie)
+        self.assertIn('name="password"', self.member.req("/"))
+        self.assertEqual(self.scalar("SELECT COUNT(*) FROM remembered_logins WHERE user_id=" + str(self.uid)), 1)
+
+    def test_freed_slot_and_noninteractive_restore(self):
+        self.limit(2)
+        first, second, fresh = self.member, Browser(self.base), Browser(self.base)
+        first.login("member")
+        second.login("member")
+        page = fresh.login("member")
+        first_nonce = self.scalar("SELECT nonce FROM portal_sessions WHERE user_id=%d ORDER BY rowid LIMIT 1" % self.uid)
+        self.assertIn(first_nonce, page)
+        # Second device goes idle; its remember cookie is still valid, but cannot displace anyone.
+        self.db.execute("UPDATE portal_sessions SET last_seen=0 WHERE user_id=? AND nonce<>?", (self.uid, first_nonce))
+        self.db.commit()
+        self.assertNotIn('name="attempt"', self.select(fresh, page, [first_nonce]))
+        self.assertNotIn('name="password"', first.req("/"))
+        second.jar.clear_session_cookies()
+        restored = second.req("/")
+        self.assertIn('name="password"', restored)
+        self.assertNotIn('name="sessions[]"', restored)
+        self.assertNotIn('name="password"', fresh.req("/"))
+
+    def test_choice_rechecks_call_policy(self):
+        self.settings(isdn_enabled="on")
+        self.protect("member", self.uid, PHONE)
+        self.limit(1)
+        self.isdn.reply = (200, b"1")
+        self.confirm(self.member.login("member"))
+        other = Browser(self.base)
+        call = other.login("member")
+        choice = other.req("/login", action="call_check", csrf=field(call, "csrf"), attempt=field(call, "attempt"))
+        self.settings(isdn_enabled="on", isdn_token="", isdn_number="+12025550180")
+        self.assertIn('name="password"', self.select(other, choice, [field(choice, r"sessions\[\]")]))
+        self.assertNotIn('name="password"', self.member.req("/"))
+
+    def test_two_confirmations_cannot_take_the_same_slot(self):
+        self.limit(1)
+        self.member.login("member")
+        browsers = [Browser(self.base), Browser(self.start_portal())]
+        pages = [b.login("member") for b in browsers]
+        victim = field(pages[0], r"sessions\[\]")
+        start = threading.Barrier(2)
+        def claim(i):
+            start.wait()
+            return self.select(browsers[i], pages[i], [victim])
+        with ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(claim, range(2)))
+        self.assertEqual(sum('value="session_replace"' in page for page in results), 1)
+        loser_page = next(page for page in results if 'value="session_replace"' in page)
+        self.assertNotIn(victim, loser_page)
+        self.assertEqual(self.scalar("SELECT COUNT(*) FROM portal_sessions WHERE user_id=" + str(self.uid)), 1)
+        self.assertEqual(self.scalar("SELECT COUNT(*) FROM audit_logs WHERE action='auth.sessions_replaced'"), 1)
+
+    def test_lowered_limit_requires_exact_selection(self):
+        devices = [Browser(self.base) for _ in range(3)]
+        for b in devices:
+            b.login("member")
+        self.limit(2)
+        page = self.member.login("member")
+        offered = re.findall(r'name="sessions\[\]" value="([^"]+)"', page)
+        foreign = self.scalar("SELECT nonce FROM portal_sessions WHERE user_id<>%d" % self.uid)
+        self.assertEqual(len(offered), 3)
+        for invalid in ([foreign, offered[0]], offered[:1], [offered[0], offered[0]]):
+            page = self.select(self.member, page, invalid)
+            self.assertIn('value="session_replace"', page)
+            self.assertEqual(self.scalar("SELECT COUNT(*) FROM portal_sessions WHERE user_id=" + str(self.uid)), 3)
+        self.assertNotIn('name="attempt"', self.select(self.member, page, offered[:2]))
+        self.assertEqual(self.scalar("SELECT COUNT(*) FROM portal_sessions WHERE user_id=" + str(self.uid)), 2)
+        self.assertEqual(self.scalar("SELECT COUNT(*) FROM portal_sessions WHERE nonce='%s'" % offered[2]), 1)
+        self.assertNotIn('name="password"', self.admin.req("/"))
 
     def test_password_then_call(self):
         self.assertNotIn('name="call_required"', self.admin.req("/admin/users"))

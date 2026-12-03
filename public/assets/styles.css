@@ -1755,6 +1755,9 @@ tr:last-child td {
   display: block;
   margin-top: 16px;
 }
+.session-choice { min-width: 0; }
+.session-choice .check { margin: 10px 0; overflow-wrap: anywhere; }
+.session-choice small { display: block; color: var(--muted); font-weight: normal; }
 .login-page {
   grid-template-columns: minmax(0, 410px);
   place-content: center;

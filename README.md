@@ -70,6 +70,13 @@ password changes and account blocking through the UI/API revoke all remembered
 logins for that account. CLI backups exclude device tokens, and restoring a
 backup clears existing remembered logins.
 
+When an account reaches its active session limit, signing in with a password
+(and a verified call, if required) lets the user choose which sessions to end.
+The list shows each browser, its IP and its last activity. Ending a session also
+revokes **Remember me** for that device. Canceling leaves all sessions intact.
+If a slot is already free at confirmation, nobody is signed out. A remembered
+login alone never displaces another session.
+
 **Optional call verification after the password** is off by default. In
 **Settings → Call verification**, enter the ISDN HTTPS endpoint (without query
 parameters), its token and the destination number routed to that backend.
