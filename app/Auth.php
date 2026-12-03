@@ -40,7 +40,7 @@ final class Auth
         $stmt->execute([$id]);
         $user = $stmt->fetch() ?: null;
         $stmt->closeCursor();
-        if (!$user || (isset($_SESSION['auth_fingerprint'])
+        if (!$user || (!empty($user['call_phone']) && !isset($_SESSION['auth_fingerprint'])) || (isset($_SESSION['auth_fingerprint'])
             && !hash_equals($_SESSION['auth_fingerprint'], self::fingerprint($user)))) {
             PortalSessions::close($_SESSION['playback_token'] ?? null);
             unset($_SESSION['playback_token']);
@@ -116,6 +116,8 @@ final class Auth
     public static function login(string $login, string $password, bool $remember = false): bool
     {
         self::$denial = null;
+        self::start();
+        unset($_SESSION['pending_call']);
         $stmt = DB::pdo()->prepare('SELECT * FROM users WHERE login = ? AND blocked = 0');
         $stmt->execute([$login]);
         $user = $stmt->fetch();
@@ -125,7 +127,70 @@ final class Auth
             return false;
         }
 
+        if (!empty($user['call_phone'])) {
+            $config = PortalSettings::callConfiguration();
+            if (!$config['enabled'] || $config['token'] === '' || !PortalSessions::allowsPortal($user)) {
+                self::$denial = 'denied';
+                return false;
+            }
+            session_regenerate_id(true);
+            unset($_SESSION['csrf']);
+            $_SESSION['pending_call'] = [
+                'id' => (int)$user['id'], 'fingerprint' => self::fingerprint($user),
+                'nonce' => bin2hex(random_bytes(16)), 'expires' => time() + 180, 'next' => 0,
+                'revision' => $config['revision'], 'number' => $config['number'], 'remember' => $remember,
+            ];
+            self::$denial = 'call_pending';
+            return false;
+        }
+        return self::finishLogin($user, $remember);
+    }
+
+    public static function pendingCall(): ?array
+    {
         self::start();
+        $pending = $_SESSION['pending_call'] ?? null;
+        if ($pending === null || $pending['expires'] <= time()) {
+            unset($_SESSION['pending_call']);
+            return null;
+        }
+        return $pending;
+    }
+
+    public static function confirmCall(string $nonce): bool
+    {
+        self::$denial = 'call_expired';
+        $p = self::pendingCall();
+        if (!$p || !hash_equals($p['nonce'], $nonce)) return false;
+        $q = DB::pdo()->prepare('SELECT * FROM users WHERE id=? AND blocked=0');
+        $q->execute([$p['id']]);
+        $user = $q->fetch();
+        $q->closeCursor();
+        $config = PortalSettings::callConfiguration();
+        if (!$user || empty($user['call_phone']) || !hash_equals($p['fingerprint'], self::fingerprint($user))
+            || !$config['enabled'] || $config['revision'] !== $p['revision'] || !PortalSessions::allowsPortal($user)) {
+            unset($_SESSION['pending_call']);
+            return false;
+        }
+        self::$denial = 'call_pending';
+        if ($p['next'] > time()) return false;
+        $_SESSION['pending_call']['next'] = time() + 4;
+        $confirmed = IsdnCall::confirmed($config, $user['call_phone']);
+        if ($confirmed !== true) {
+            self::$denial = $confirmed === null ? 'call_unavailable' : 'call_pending';
+            return false;
+        }
+        // The PHP session lock serializes simultaneous confirmations in this browser.
+        unset($_SESSION['pending_call']);
+        if ($p['expires'] <= time() || PortalSettings::callConfiguration()['revision'] !== $p['revision']) {
+            self::$denial = 'call_expired';
+            return false;
+        }
+        return self::finishLogin($user, $p['remember']);
+    }
+
+    private static function finishLogin(array $user, bool $remember): bool
+    {
         $secret = $remember && self::rememberEnabled() ? bin2hex(random_bytes(32)) : null;
         [$playback, self::$denial] = PortalSessions::admit($user, $secret, true, $_SESSION['playback_token'] ?? null);
         if ($playback === null) {
@@ -181,7 +246,10 @@ final class Auth
 
     public static function fingerprint(array $user): string
     {
-        return hash_hmac('sha256', (string)$user['password_hash'], (string)Config::get('app_secret'));
+        // Keep existing sessions unchanged for users without a second factor.
+        $credential = (string)$user['password_hash'];
+        if (!empty($user['call_phone'])) $credential .= "\0call:" . $user['call_phone'];
+        return hash_hmac('sha256', $credential, (string)Config::get('app_secret'));
     }
 
     private static function rememberHash(): ?string
@@ -216,7 +284,7 @@ final class Auth
             if (isset($_COOKIE[self::REMEMBER_COOKIE])) self::forgetDevice();
             return null;
         }
-        $stmt = DB::pdo()->prepare('SELECT r.*, u.password_hash, u.blocked FROM remembered_logins r JOIN users u ON u.id = r.user_id WHERE r.token_hash = ?');
+        $stmt = DB::pdo()->prepare('SELECT r.*, u.password_hash, u.call_phone, u.blocked FROM remembered_logins r JOIN users u ON u.id = r.user_id WHERE r.token_hash = ?');
         $stmt->execute([$hash]);
         $token = $stmt->fetch();
         if (!$token || (int)$token['blocked'] !== 0

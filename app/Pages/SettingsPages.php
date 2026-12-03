@@ -27,6 +27,19 @@ trait SettingsPages
                     ? self::t('settings.updateDone', 'Обновление Portal выполнено')
                     : self::t('settings.updateFailed', 'Обновление Portal не выполнено');
                 $messageClass = !empty($updateResult['ok']) ? 'success' : 'danger';
+            } elseif ($action === 'save_call_settings') {
+                try {
+                    PortalSettings::setCallConfiguration(Util::checkbox('isdn_enabled') === 1, (string)Util::post('isdn_endpoint'),
+                        (string)Util::post('isdn_token'), (string)Util::post('isdn_number'));
+                    Audit::log('settings.isdn.save', 'enabled=' . Util::checkbox('isdn_enabled'));
+                    $message = self::t('call.saved', 'Настройки подтверждения звонком сохранены.');
+                    $messageClass = 'success';
+                } catch (\InvalidArgumentException $e) {
+                    $message = $e->getMessage() === 'enrolled'
+                        ? self::t('call.enrolled', 'Сначала отключите подтверждение звонком у пользователей.')
+                        : self::t('call.configError', 'Проверьте HTTPS URL, токен и номер. При смене URL введите токен заново.');
+                    $messageClass = 'danger';
+                }
             } elseif ($action === 'save_mosaic_settings') {
                 $refreshInput = Util::post('mosaic_preview_refresh');
                 try {
@@ -139,9 +152,24 @@ trait SettingsPages
         self::layout(self::t('settings.title', 'Настройки'), function () use ($message, $messageClass, $status, $updateResult, $mapSettings, $previewRefresh) {
             self::notice($message, $messageClass);
             self::portalMosaicSettingsPanel($previewRefresh);
+            self::portalCallSettingsPanel();
             self::portalMapSettingsPanel($mapSettings);
             self::portalUpdatePanel($status, $updateResult);
         });
+    }
+
+    private static function portalCallSettingsPanel(): void
+    {
+        $s = PortalSettings::callConfiguration();
+        echo '<section class="panel"><h2>' . self::t('call.title', 'Подтверждение звонком') . '</h2><form method="post" class="form">'
+            . Csrf::field() . '<input type="hidden" name="action" value="save_call_settings">';
+        echo '<label class="check"><input type="checkbox" name="isdn_enabled"' . ($s['enabled'] ? ' checked' : '') . '> '
+            . self::t('call.enable', 'Разрешить подтверждение звонком после пароля') . '</label>';
+        echo '<label>ISDN URL<input type="url" name="isdn_endpoint" value="' . Util::h($s['endpoint']) . '"></label>';
+        echo '<label>' . self::t('call.token', 'Токен ISDN') . '<input type="password" name="isdn_token" autocomplete="new-password" placeholder="'
+            . ($s['token'] === '' ? '' : Util::h(self::t('settings.mapApiKeyPlaceholder', 'Оставьте пустым, чтобы сохранить текущий ключ'))) . '"></label>';
+        echo '<label>' . self::t('call.destination', 'Номер для звонка') . '<input type="tel" name="isdn_number" value="' . Util::h($s['number']) . '"></label>';
+        echo '<button class="primary">' . self::t('action.save', 'Сохранить') . '</button></form></section>';
     }
 
     private static function personalSettings(): void

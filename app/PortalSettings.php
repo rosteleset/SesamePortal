@@ -45,6 +45,56 @@ final class PortalSettings
         self::storeValues([self::MOSAIC_PREVIEW_REFRESH_KEY => $refresh]);
     }
 
+    public static function callConfiguration(): array
+    {
+        $v = self::values(['isdn_enabled', 'isdn_endpoint', 'isdn_token', 'isdn_number', 'isdn_revision']);
+        return [
+            'enabled' => ($v['isdn_enabled'] ?? '') === '1', 'endpoint' => $v['isdn_endpoint'] ?? '',
+            'number' => $v['isdn_number'] ?? '', 'token' => $v['isdn_token'] ?? '',
+            'revision' => $v['isdn_revision'] ?? '',
+        ];
+    }
+
+    public static function setCallConfiguration(bool $enabled, string $endpoint, string $token, string $number): void
+    {
+        $endpoint = trim($endpoint);
+        $token = trim($token);
+        $number = trim($number);
+        $parts = parse_url($endpoint);
+        if ($endpoint !== '' && (!filter_var($endpoint, FILTER_VALIDATE_URL) || ($parts['scheme'] ?? '') !== 'https'
+            || empty($parts['host']) || array_intersect(['user', 'pass', 'query', 'fragment'], array_keys($parts ?: [])))) {
+            throw new \InvalidArgumentException('configuration');
+        }
+        $phone = IsdnCall::phone($number);
+        if (($number !== '' && !$phone) || ($enabled && (!$phone || $endpoint === ''))) {
+            throw new \InvalidArgumentException('configuration');
+        }
+        self::storeValues(static function () use ($enabled, $endpoint, $token, $phone): array {
+            self::lockCallPolicy();
+            $current = self::callConfiguration();
+            if ($token === '' && (($enabled && $current['token'] === '')
+                || ($current['token'] !== '' && $endpoint !== $current['endpoint']))) {
+                throw new \InvalidArgumentException('configuration');
+            }
+            if (!$enabled && DB::pdo()->query('SELECT 1 FROM users WHERE call_phone IS NOT NULL LIMIT 1')->fetchColumn()) {
+                throw new \InvalidArgumentException('enrolled');
+            }
+            $settings = ['isdn_enabled' => $enabled ? '1' : '0', 'isdn_endpoint' => $endpoint,
+                'isdn_number' => $phone ?? '', 'isdn_revision' => bin2hex(random_bytes(16))];
+            if ($token !== '') $settings['isdn_token'] = $token;
+            return $settings;
+        });
+    }
+
+    // Both enrollment and disabling the integration take this lock before reading policy.
+    public static function lockCallPolicy(): void
+    {
+        $pdo = DB::pdo();
+        $pdo->prepare(DB::insertIgnoreSql('portal_settings', ['setting_key', 'setting_value', 'updated_at']))
+            ->execute(['isdn_enabled', '0', Util::now()]);
+        $pdo->exec("UPDATE portal_settings SET setting_value=setting_value WHERE setting_key='isdn_enabled'");
+    }
+
     public static function mapCenter(): array
     {
         $settings = self::mapConfiguration();
@@ -182,7 +232,7 @@ final class PortalSettings
         return $replacement !== '' ? $replacement : $current;
     }
 
-    private static function storeValues(array $settings): void
+    private static function storeValues(array|callable $settings): void
     {
         if ($settings === []) {
             return;
@@ -200,6 +250,7 @@ final class PortalSettings
 
         $pdo->beginTransaction();
         try {
+            if (!is_array($settings)) $settings = $settings();
             foreach ($settings as $key => $value) {
                 $stmt->execute([(string)$key, (string)$value, $now]);
             }

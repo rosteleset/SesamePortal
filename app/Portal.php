@@ -10,6 +10,7 @@ require_once __DIR__ . '/VideoWallTranslations.php';
 require_once __DIR__ . '/Config.php';
 require_once __DIR__ . '/DB.php';
 require_once __DIR__ . '/PortalSettings.php';
+require_once __DIR__ . '/IsdnCall.php';
 require_once __DIR__ . '/MapTilesService.php';
 require_once __DIR__ . '/Util.php';
 require_once __DIR__ . '/I18n.php';

@@ -26,7 +26,7 @@ final class Csrf
             return;
         }
         $path = Util::path();
-        if ($path === '/login') {
+        if ($path === '/login' && !in_array($_POST['action'] ?? '', ['call_check', 'call_cancel'], true)) {
             return;
         }
         if ($path === '/api/portal/v1' || str_starts_with($path, '/api/portal/v1/')) {
@@ -34,7 +34,7 @@ final class Csrf
         }
 
         Auth::start();
-        if (!hash_equals((string)($_SESSION['csrf'] ?? ''), (string)($_POST['csrf'] ?? ''))) {
+        if (empty($_SESSION['csrf']) || !is_string($_POST['csrf'] ?? null) || !hash_equals($_SESSION['csrf'], $_POST['csrf'])) {
             http_response_code(419);
             echo 'CSRF token mismatch';
             exit;

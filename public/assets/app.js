@@ -20,6 +20,12 @@
   initLocalTimes();
   initPlayerBackBridge();
 
+  const callCheck = document.querySelector("[data-call-check]");
+  if (callCheck) {
+    const timer = setTimeout(() => callCheck.form.requestSubmit(callCheck), 5000);
+    callCheck.form.addEventListener("submit", () => clearTimeout(timer), {once: true});
+  }
+
   function initMap() {
     if (!window.L || !window.SESAME_CAMERAS || !document.getElementById("map")) return;
 
