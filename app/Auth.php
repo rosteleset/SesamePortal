@@ -30,6 +30,7 @@ final class Auth
         self::start();
         $id = $_SESSION['user_id'] ?? null;
         if (!$id) {
+            if (self::pendingCall() || self::pendingSessionChoice()) return null;
             $id = self::restoreRememberedLogin();
             if (!$id) {
                 return null;
@@ -117,7 +118,7 @@ final class Auth
     {
         self::$denial = null;
         self::start();
-        unset($_SESSION['pending_call']);
+        unset($_SESSION['pending_call'], $_SESSION['session_choice']);
         $stmt = DB::pdo()->prepare('SELECT * FROM users WHERE login = ? AND blocked = 0');
         $stmt->execute([$login]);
         $user = $stmt->fetch();
@@ -186,17 +187,66 @@ final class Auth
             self::$denial = 'call_expired';
             return false;
         }
-        return self::finishLogin($user, $p['remember']);
+        return self::finishLogin($user, $p['remember'], $p['revision']);
     }
 
-    private static function finishLogin(array $user, bool $remember): bool
+    public static function pendingSessionChoice(): ?array
+    {
+        self::start();
+        $p = $_SESSION['session_choice'] ?? null;
+        if ($p && $p['expires'] > time()) return $p;
+        unset($_SESSION['session_choice']);
+        return null;
+    }
+
+    public static function confirmSessionChoice(string $nonce, array $selected): bool
+    {
+        self::$denial = 'attempt_expired';
+        $p = self::pendingSessionChoice();
+        if (!$p || !hash_equals($p['nonce'], $nonce)) return false;
+        $q = DB::pdo()->prepare('SELECT * FROM users WHERE id=? AND blocked=0');
+        $q->execute([$p['id']]);
+        $user = $q->fetch();
+        $q->closeCursor();
+        if (!$user || !hash_equals($p['fingerprint'], self::fingerprint($user))
+            || ($p['revision'] !== null && PortalSettings::callConfiguration()['revision'] !== $p['revision'])) {
+            unset($_SESSION['session_choice']);
+            return false;
+        }
+        $offered = array_column($p['rows'], 'nonce');
+        foreach ($selected as $value) {
+            if (!is_string($value) || !in_array($value, $offered, true)) {
+                $selected = [];
+                break;
+            }
+        }
+        return self::finishLogin($user, $p['remember'], $p['revision'], $selected);
+    }
+
+    private static function finishLogin(array $user, bool $remember, ?string $revision = null, array $selected = []): bool
     {
         $secret = $remember && self::rememberEnabled() ? bin2hex(random_bytes(32)) : null;
-        [$playback, self::$denial] = PortalSessions::admit($user, $secret, true, $_SESSION['playback_token'] ?? null);
+        $admission = PortalSessions::admit($user, $secret, true, $_SESSION['playback_token'] ?? null, $selected);
+        [$playback, self::$denial] = $admission;
         if ($playback === null) {
+            if (self::$denial === 'limit') {
+                $expires = $_SESSION['session_choice']['expires'] ?? null;
+                if ($expires === null) {
+                    session_regenerate_id(true);
+                    unset($_SESSION['csrf']);
+                }
+                $_SESSION['session_choice'] = $admission[2] + [
+                    'id' => (int)$user['id'], 'fingerprint' => self::fingerprint($user),
+                    'remember' => $remember, 'revision' => $revision,
+                    'expires' => $expires ?? time() + 180, 'nonce' => bin2hex(random_bytes(16)),
+                ];
+                return false;
+            }
+            unset($_SESSION['session_choice']);
             Audit::logForUser((int)$user['id'], 'auth.login_denied', 'reason=' . self::$denial);
             return false;
         }
+        unset($_SESSION['session_choice']);
         PortalSessions::close($_SESSION['playback_token'] ?? null);
         self::forgetDevice();
         session_regenerate_id(true);

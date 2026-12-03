@@ -1527,6 +1527,47 @@ final class I18n
         }
 
         foreach ([
+            'ru' => ['Лимит активных сессий', 'Выберите сессии для завершения (нужно: %d). На этих устройствах «Запомнить меня» перестанет действовать.', 'Завершить выбранные и войти', 'Последняя активность'],
+            'en' => ['Active session limit', 'Select sessions to end (required: %d). Remember me will stop working on those devices.', 'End selected sessions and sign in', 'Last active'],
+            'de' => ['Limit aktiver Sitzungen', 'Wählen Sie die zu beendenden Sitzungen aus (benötigt: %d). Die Anmeldung wird auf diesen Geräten nicht mehr gespeichert.', 'Auswahl beenden und anmelden', 'Zuletzt aktiv'],
+            'fr' => ['Limite de sessions actives', 'Sélectionnez les sessions à fermer (nombre requis : %d). La connexion ne sera plus mémorisée sur ces appareils.', 'Fermer la sélection et se connecter', 'Dernière activité'],
+            'es' => ['Límite de sesiones activas', 'Seleccione las sesiones que desea cerrar (necesarias: %d). Se olvidará el inicio de sesión en esos dispositivos.', 'Cerrar las seleccionadas e iniciar sesión', 'Última actividad'],
+            'it' => ['Limite di sessioni attive', 'Seleziona le sessioni da chiudere (richieste: %d). Su questi dispositivi l’accesso non sarà più memorizzato.', 'Chiudi le sessioni selezionate e accedi', 'Ultima attività'],
+            'pt' => ['Limite de sessões ativas', 'Selecione as sessões a terminar (necessárias: %d). O início de sessão deixará de ser memorizado nesses dispositivos.', 'Terminar as selecionadas e entrar', 'Última atividade'],
+            'bg' => ['Ограничение на активните сесии', 'Изберете сесии за прекратяване (необходими: %d). Запомненият вход на тези устройства ще бъде отменен.', 'Прекратяване на избраните и вход', 'Последна активност'],
+            'pl' => ['Limit aktywnych sesji', 'Wybierz sesje do zakończenia (wymagana liczba: %d). Na tych urządzeniach logowanie nie będzie już zapamiętane.', 'Zakończ wybrane sesje i zaloguj się', 'Ostatnia aktywność'],
+            'zh' => ['活动会话数已达上限', '请选择要结束的会话（需选 %d 个）。这些设备上保存的登录将失效。', '结束所选会话并登录', '上次活动时间'],
+            'ja' => ['アクティブなセッション数の上限', '終了するセッションを %d 件選択してください。選択した端末ではログイン状態が記憶されなくなります。', '選択したセッションを終了してログイン', '最終利用日時'],
+            'ko' => ['활성 세션 한도', '종료할 세션을 %d개 선택하세요. 해당 기기에 저장된 로그인 정보는 더 이상 사용할 수 없습니다.', '선택한 세션 종료 후 로그인', '마지막 활동'],
+            'ar' => ['حد الجلسات النشطة', 'حدد الجلسات المراد إنهاؤها (العدد المطلوب: %d). لن يبقى تسجيل الدخول محفوظا على تلك الأجهزة.', 'إنهاء الجلسات المحددة وتسجيل الدخول', 'آخر نشاط'],
+            'hy' => ['Ակտիվ աշխատաշրջանների սահմանաչափ', 'Ընտրեք ավարտվող աշխատաշրջանները (անհրաժեշտ քանակը՝ %d)։ Այդ սարքերի հիշված մուտքն այլևս չի գործի։', 'Ավարտել ընտրվածները և մուտք գործել', 'Վերջին ակտիվություն'],
+        ] as $locale => [$title, $hint, $submit, $lastActive]) {
+            $messages[$locale]['login.chooseSessions'] = $title;
+            $messages[$locale]['login.chooseHint'] = $hint;
+            $messages[$locale]['login.replaceAndSignIn'] = $submit;
+            $messages[$locale]['login.lastActive'] = $lastActive;
+        }
+
+        foreach ([
+            'ru' => 'Место не освободилось. Проверьте выбор в текущем списке.',
+            'en' => 'No slot is free. Review your selection in the current list.',
+            'de' => 'Kein Platz frei. Prüfen Sie Ihre Auswahl in der aktuellen Liste.',
+            'fr' => 'Aucune place libre. Vérifiez votre sélection dans la liste actuelle.',
+            'es' => 'No hay plazas libres. Revise su selección en la lista actual.',
+            'it' => 'Nessun posto libero. Verifica la selezione nell’elenco attuale.',
+            'pt' => 'Não há vagas. Verifique a sua seleção na lista atual.',
+            'bg' => 'Няма свободно място. Проверете избора си в текущия списък.',
+            'pl' => 'Brak wolnego miejsca. Sprawdź wybór na aktualnej liście.',
+            'zh' => '没有空闲名额。请核对当前列表中的选择。',
+            'ja' => '空きがありません。現在の一覧で選択内容を確認してください。',
+            'ko' => '빈자리가 없습니다. 현재 목록에서 선택한 세션을 확인하세요.',
+            'ar' => 'لا توجد خانة متاحة. راجع اختيارك في القائمة الحالية.',
+            'hy' => 'Ազատ տեղ չկա։ Ստուգեք ձեր ընտրությունն ընթացիկ ցանկում։',
+        ] as $locale => $label) {
+            $messages[$locale]['login.reviewSelection'] = $label;
+        }
+
+        foreach ([
             'ru' => 'Разрешить PTZ', 'en' => 'Allow PTZ', 'de' => 'PTZ erlauben',
             'fr' => 'Autoriser PTZ', 'es' => 'Permitir PTZ', 'it' => 'Consenti PTZ',
             'pt' => 'Permitir PTZ', 'bg' => 'Разрешаване на PTZ', 'pl' => 'Zezwól na PTZ',
