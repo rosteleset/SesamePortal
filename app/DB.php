@@ -110,6 +110,8 @@ final class DB
         self::ensureColumn('users', 'ptz_allowed', 'INTEGER NOT NULL DEFAULT 0');
         self::ensureColumn('users', 'playback_ip_ranges', 'TEXT');
         self::ensureColumn('users', 'max_sessions', 'INTEGER NOT NULL DEFAULT 0');
+        self::ensureColumn('users', 'call_phone', 'VARCHAR(16)');
+        self::ensureIndex('users', 'idx_users_call_phone', 'call_phone', true);
         self::ensureColumn('users', 'mosaic_columns', 'INTEGER NOT NULL DEFAULT 3');
         self::ensureColumn('users', 'mosaic_preview_refresh', 'VARCHAR(16)');
         self::ensureColumn('portal_groups', 'parent_group_id', self::driver() === 'mysql' ? 'BIGINT NULL' : 'INTEGER');

@@ -10,7 +10,8 @@ trait UsersPages
 {
     private static function users(): void
     {
-        Auth::requireAdmin();
+        $actor = Auth::requireAdmin();
+        $callAvailable = PortalSettings::callConfiguration()['enabled'];
         $pdo = DB::pdo();
         $message = '';
         $messageClass = '';
@@ -29,12 +30,17 @@ trait UsersPages
                 $ptzAllowed = Util::checkbox('ptz_allowed');
                 $adminComment = trim((string)Util::post('admin_comment'));
                 $beforeUser = $id > 0 ? self::rowById('users', $id) : null;
+                $editCall = $callAvailable && Util::post('call_policy') === '1';
+                $requireCall = $editCall && Util::checkbox('call_required');
+                $phone = $requireCall ? IsdnCall::phone((string)Util::post('call_phone')) : null;
                 $ipRanges = PlaybackIpRanges::normalize(Util::post('playback_ip_ranges', $beforeUser['playback_ip_ranges'] ?? ''));
                 $maxSessions = PortalSessions::limit(Util::post('max_sessions', $beforeUser['max_sessions'] ?? 0));
                 $beforeGroupIds = $id > 0 ? self::linkedIds('user_groups', 'user_id', $id, 'group_id') : [];
                 $groupIds = self::formIntArray('group_ids_json', 'group_ids');
                 $missingGroupIds = self::missingIds('portal_groups', $groupIds);
-                if ($maxSessions === null) {
+                if ($requireCall && $phone === null) {
+                    $message = self::t('call.phoneError', 'Укажите действительный номер с кодом страны.');
+                } elseif ($maxSessions === null) {
                     $message = self::t('users.invalidSessionLimit', 'Лимит должен быть целым числом не меньше нуля');
                 } elseif ($ipRanges === null) {
                     $message = self::t('users.invalidPlaybackIpRanges', 'Укажите IP-адреса или сети в формате CIDR');
@@ -42,36 +48,50 @@ trait UsersPages
                     $message = 'Selected groups contain unknown id(s): ' . implode(', ', $missingGroupIds);
                 } elseif ($login === '') {
                     $message = self::t('users.loginRequired', 'Логин обязателен');
-                } elseif ($id === 0 && strlen($password) < 6) {
+                } elseif (($id === 0 || $password !== '') && strlen($password) < 6) {
                     $message = self::t('users.passwordShort', 'Пароль должен быть не короче 6 символов');
                 } else {
-                    if ($id > 0) {
-                        if ($password !== '') {
-                            if (strlen($password) < 6) {
-                                $message = self::t('users.passwordShort', 'Пароль должен быть не короче 6 символов');
-                            } else {
+                    $pdo->beginTransaction();
+                    try {
+                        if ($editCall) {
+                            PortalSettings::lockCallPolicy();
+                            if (!PortalSettings::callConfiguration()['enabled']) {
+                                $pdo->rollBack();
+                                Util::redirect('/admin/users');
+                            }
+                        }
+                        if ($id > 0) {
+                            if ($password !== '') {
                                 $pdo->prepare('UPDATE users SET login=?, password_hash=?, role=?, blocked=?, hide_archive=?, ptz_allowed=?, playback_ip_ranges=?, max_sessions=?, admin_comment=? WHERE id=?')
                                     ->execute([$login, password_hash($password, PASSWORD_DEFAULT), $role, $blocked, $hideArchive, $ptzAllowed, $ipRanges, $maxSessions, $adminComment, $id]);
+                            } else {
+                                $pdo->prepare('UPDATE users SET login=?, role=?, blocked=?, hide_archive=?, ptz_allowed=?, playback_ip_ranges=?, max_sessions=?, admin_comment=? WHERE id=?')
+                                    ->execute([$login, $role, $blocked, $hideArchive, $ptzAllowed, $ipRanges, $maxSessions, $adminComment, $id]);
                             }
                         } else {
-                            $pdo->prepare('UPDATE users SET login=?, role=?, blocked=?, hide_archive=?, ptz_allowed=?, playback_ip_ranges=?, max_sessions=?, admin_comment=? WHERE id=?')
-                                ->execute([$login, $role, $blocked, $hideArchive, $ptzAllowed, $ipRanges, $maxSessions, $adminComment, $id]);
+                            $pdo->prepare('INSERT INTO users(login, password_hash, role, blocked, hide_archive, ptz_allowed, playback_ip_ranges, max_sessions, admin_comment, daily_token, daily_token_date, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+                                ->execute([$login, password_hash($password, PASSWORD_DEFAULT), $role, $blocked, $hideArchive, $ptzAllowed, $ipRanges, $maxSessions, $adminComment, Util::randomToken(), TokenService::today(), Util::now()]);
+                            $id = DB::lastInsertId('users');
                         }
-                    } else {
-                        $pdo->prepare('INSERT INTO users(login, password_hash, role, blocked, hide_archive, ptz_allowed, playback_ip_ranges, max_sessions, admin_comment, daily_token, daily_token_date, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-                            ->execute([$login, password_hash($password, PASSWORD_DEFAULT), $role, $blocked, $hideArchive, $ptzAllowed, $ipRanges, $maxSessions, $adminComment, Util::randomToken(), TokenService::today(), Util::now()]);
-                        $id = DB::lastInsertId('users');
-                    }
-                    if ($message === '') {
-                        if ($blocked || $password !== '') {
+                        if ($editCall) {
+                            $pdo->prepare('UPDATE users SET call_phone=? WHERE id=?')->execute([$phone, $id]);
+                        }
+                        if ($blocked || $password !== '' || ($editCall && ($beforeUser['call_phone'] ?? null) !== $phone)) {
                             Auth::revokeRememberedLogins($id);
                         }
                         self::replaceLinks('user_groups', 'user_id', $id, 'group_id', $groupIds);
                         $afterUser = self::rowById('users', $id) ?: ['login' => $login, 'role' => $role, 'blocked' => $blocked, 'hide_archive' => $hideArchive, 'ptz_allowed' => $ptzAllowed];
                         $afterGroupIds = self::linkedIds('user_groups', 'user_id', $id, 'group_id');
-                        self::logUserSaveAudit(null, $id, $beforeUser, $afterUser, $beforeGroupIds, $afterGroupIds);
+                        self::logUserSaveAudit($actor, $id, $beforeUser, $afterUser, $beforeGroupIds, $afterGroupIds);
+                        $pdo->commit();
                         $message = self::t('users.saveDone', 'Пользователь сохранён');
                         $messageClass = 'success';
+                    } catch (\Throwable $e) {
+                        $pdo->rollBack();
+                        if (!$e instanceof \PDOException || !in_array((string)$e->getCode(), ['23000', '23505'], true)
+                            || !str_contains($e->getMessage(), 'call_phone')) throw $e;
+                        $message = self::t('call.duplicate', 'Этот телефон уже привязан к другому пользователю.');
+                        $messageClass = 'danger';
                     }
                 }
             } elseif ($action === 'revoke_session' && $id > 0) {
@@ -92,7 +112,7 @@ trait UsersPages
         $groups = self::groupRowsWithDisplayLabels(Repo::all('portal_groups', 'name ASC'));
         $list = self::filteredUsers();
         $users = $list['rows'];
-        self::layout(self::t('users.title', 'Пользователи'), function () use ($users, $edit, $groups, $linkedGroups, $message, $messageClass, $staticToken, $list) {
+        self::layout(self::t('users.title', 'Пользователи'), function () use ($users, $edit, $groups, $linkedGroups, $message, $messageClass, $staticToken, $list, $callAvailable) {
             self::notice($message, $messageClass);
             if ($staticToken) {
                 echo '<div class="alert"><strong>' . self::t('token.staticIssued', 'Новый static token. Сохраните его сейчас: позже Portal покажет только наличие token') . '</strong><br><code>' . Util::h($staticToken) . '</code></div>';
@@ -104,6 +124,12 @@ trait UsersPages
             echo '<input type="hidden" name="action" value="save"><input type="hidden" name="id" value="' . Util::h($edit['id'] ?? 0) . '">';
             echo '<label>' . self::t('field.login', 'Логин') . '<input name="login" value="' . Util::h($edit['login'] ?? '') . '" required></label>';
             echo '<label>' . self::t('field.password', 'Пароль') . '<input name="password" type="password" minlength="6" placeholder="' . ($edit ? self::t('users.passwordPlaceholderEdit', 'оставьте пустым, чтобы не менять') : self::t('users.passwordPlaceholderNew', 'минимум 6 символов')) . '"></label>';
+            if ($callAvailable) {
+                echo '<input type="hidden" name="call_policy" value="1">';
+                echo '<label class="check"><input type="checkbox" name="call_required"' . (!empty($edit['call_phone']) ? ' checked' : '') . '> '
+                    . self::t('call.require', 'Требовать звонок после пароля') . '</label>';
+                echo '<label>' . self::t('call.phone', 'Телефон пользователя') . '<input type="tel" name="call_phone" value="' . Util::h($edit['call_phone'] ?? '') . '"></label>';
+            }
             echo '<label>' . self::t('column.role', 'Роль') . '<select name="role"><option value="user">user</option><option value="admin" ' . (($edit['role'] ?? '') === 'admin' ? 'selected' : '') . '>admin</option></select></label>';
             echo '<label>' . self::t('users.adminComment', 'Комментарий администратора') . '<textarea name="admin_comment" rows="3">' . Util::h($edit['admin_comment'] ?? '') . '</textarea></label>';
             echo '<label class="check"><input type="checkbox" name="blocked" ' . (!empty($edit['blocked']) ? 'checked' : '') . '> ' . self::t('users.blocked', 'Заблокирован') . '</label>';

@@ -37,7 +37,7 @@ final class PortalSessions
             $read = $pdo->prepare('SELECT * FROM users WHERE id=? AND blocked=0' . ($sqlite ? '' : ' FOR UPDATE'));
             $read->execute([$id]);
             $current = $read->fetch();
-            if (!$current || !hash_equals($current['password_hash'], $user['password_hash']) || !self::allowsPortal($current)) {
+            if (!$current || !hash_equals(Auth::fingerprint($current), Auth::fingerprint($user)) || !self::allowsPortal($current)) {
                 $pdo->rollBack();
                 return [null, 'denied'];
             }

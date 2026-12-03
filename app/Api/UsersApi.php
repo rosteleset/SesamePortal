@@ -203,6 +203,7 @@ trait UsersApi
             'blocked=' . self::auditFieldTransition($before, $after, 'blocked', true),
             'hide_archive=' . self::auditFieldTransition($before, $after, 'hide_archive', true),
             'ptz_allowed=' . self::auditFieldTransition($before, $after, 'ptz_allowed', true),
+            'call_verification=' . (empty($before['call_phone']) ? 'off' : 'on') . '->' . (empty($after['call_phone']) ? 'off' : 'on'),
             'max_sessions=' . self::auditFieldTransition($before, $after, 'max_sessions', true),
             'ip_ranges=' . self::auditFieldTransition($before, $after, 'playback_ip_ranges'),
             'groups=' . self::auditIdList($beforeGroupIds) . '->' . self::auditIdList($afterGroupIds),

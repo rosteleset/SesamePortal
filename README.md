@@ -70,6 +70,24 @@ password changes and account blocking through the UI/API revoke all remembered
 logins for that account. CLI backups exclude device tokens, and restoring a
 backup clears existing remembered logins.
 
+**Optional call verification after the password** is off by default. In
+**Settings → Call verification**, enter the ISDN HTTPS endpoint (without query
+parameters), its token and the destination number routed to that backend.
+Enable the integration, then choose **Require a call after the password** in the
+user editor and enter the caller's number with country code. Other users keep
+password-only login. Enrolling, changing or removing a user's number revokes
+that user's portal sessions and remembered logins. Remove enrollment from all
+users before turning off the integration.
+
+After password verification the browser has three minutes to confirm a call
+from the registered phone. Only the portal server calls ISDN (`checkIncoming`);
+a timeout, error or negative result never grants access. The attempt is used
+once by the portal; freshness and consumption of the call event are managed by
+ISDN. The token is stored in plain text and is never returned to the browser.
+Restrict access to the portal database and backups, which both contain it.
+Configure ISDN and any upstream proxies to omit query strings from their logs.
+This second step protects interactive sign-in, not separately issued API tokens.
+
 Browser storage limits still apply. Chrome caps cookie retention at 400 days;
 Portal renews the cookie during use without asking for a password. Clearing site
 data, losing app storage, or exceeding browser retention can require a new login.
