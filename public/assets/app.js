@@ -46,7 +46,7 @@
     visibleCameras.forEach((camera) => {
       const onPlan = Boolean(camera.planId);
       const marker = L.marker([camera.lat, camera.lng], {
-        icon: cameraIcon(camera.direction, camera.viewAngle, onPlan ? 24 : 42, onPlan),
+        icon: cameraIcon(camera.direction, camera.viewAngle, onPlan ? 36 : 42, onPlan),
         title: camera.name, alt: camera.name
       });
       marker.bindPopup(cameraPopupHtml(camera), { className: "camera-popup", maxWidth: 280 });
