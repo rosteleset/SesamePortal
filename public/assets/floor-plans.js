@@ -10,6 +10,95 @@
   const imageUrl = plan => "/viewer/map/plan-image?id=" + encodeURIComponent(plan.id);
   const number = input => input?.value.trim() ? Number(input.value) : NaN;
 
+  // Use the same image-space pyramid on the rotated geographic map and in both plan editors.
+  const TileOverlay = L.Layer.extend({
+    initialize(plan, latLngAt, opacity) {
+      this.plan = plan;
+      this.latLngAt = latLngAt;
+      this.opacity = opacity;
+      this.images = new Map();
+    },
+    getEvents() {
+      return {move:this.schedule, resize:this.schedule, zoomend:this.draw, viewreset:this.draw};
+    },
+    onAdd(map) {
+      this.container = L.DomUtil.create("div", "fp-tiles fp-overlay leaflet-zoom-hide", map.getPane("overlayPane"));
+      this.container.style.opacity = this.opacity;
+      this.draw();
+    },
+    onRemove() {
+      cancelAnimationFrame(this.frame);
+      this.frame = null;
+      this.container.remove();
+      this.images.clear();
+    },
+    schedule() {
+      if (this.frame == null) this.frame = requestAnimationFrame(() => { this.frame = null; this.draw(); });
+    },
+    draw() {
+      const map = this._map;
+      if (!map || !this.container) return;
+      const {width,height,id} = this.plan;
+      const project = (x,y) => map.project(this.latLngAt(x,y)).subtract(map.getPixelOrigin());
+      const origin = project(0,0);
+      const across = project(width,0).subtract(origin).divideBy(width);
+      const down = project(0,height).subtract(origin).divideBy(height);
+      const det = across.x * down.y - across.y * down.x;
+      if (!det) return;
+      const viewport = L.bounds(map.containerPointToLayerPoint([0,0]), map.containerPointToLayerPoint(map.getSize()));
+      const corners = [viewport.min, viewport.max, viewport.getTopRight(), viewport.getBottomLeft()];
+      const area = L.bounds(corners.map(p => {
+        const d = p.subtract(origin);
+        return L.point((d.x * down.y - d.y * down.x) / det, (across.x * d.y - across.y * d.x) / det);
+      }));
+      const max = Math.ceil(Math.log2(Math.max(width,height)));
+      const preview = Math.min(max, 8);
+      const density = Math.hypot(across.x,across.y) * Math.min(window.devicePixelRatio || 1, 2);
+      const level = Math.max(preview, Math.min(max, max + Math.ceil(Math.log2(density))));
+      const keep = new Set();
+      const paint = (z, x, y) => {
+        const step = 2 ** (max-z), span = 512 * step;
+        const w = Math.min(span,width-x*span), h = Math.min(span,height-y*span);
+        const p = origin.add(across.multiplyBy(x*span)).add(down.multiplyBy(y*span));
+        if (z !== preview) {
+          const right = p.add(across.multiplyBy(w)), bottom = p.add(down.multiplyBy(h));
+          if (!viewport.intersects(L.bounds([p,right,bottom,right.add(down.multiplyBy(h))]))) return;
+        }
+        const key = [z,x,y].join("/");
+        keep.add(key);
+        let img = this.images.get(key);
+        if (!img) {
+          img = document.createElement("img");
+          img.alt = "";
+          img.decoding = "async";
+          img.width = Math.ceil(w/step);
+          img.height = Math.ceil(h/step);
+          img.src = "/viewer/map/plan-tile?id=" + encodeURIComponent(id) + "&level=" + z + "&x=" + x + "&y=" + y;
+          this.images.set(key,img);
+          this.container.append(img);
+        }
+        // Edge tiles can end on a fractional source pixel at reduced resolutions.
+        const sx = w/img.width, sy = h/img.height;
+        img.style.transform = "matrix(" + [across.x*sx,across.y*sx,down.x*sy,down.y*sy,p.x,p.y].join(",") + ")";
+      };
+      if (area.intersects(L.bounds([0,0],[width,height]))) {
+        // A small overview stays underneath while the visible detail tiles arrive.
+        if (level === preview || this.plan.mime === "image/jpeg") paint(preview,0,0);
+        if (level > preview) {
+          const span = 512 * 2 ** (max-level);
+          const endX = Math.min(Math.ceil(width/span)-1, Math.floor(area.max.x/span));
+          const endY = Math.min(Math.ceil(height/span)-1, Math.floor(area.max.y/span));
+          for (let y=Math.max(0,Math.floor(area.min.y/span)); y<=endY; y++) {
+            for (let x=Math.max(0,Math.floor(area.min.x/span)); x<=endX; x++) paint(level,x,y);
+          }
+        }
+      }
+      for (const [key,img] of this.images) {
+        if (!keep.has(key)) { img.remove(); this.images.delete(key); }
+      }
+    }
+  });
+
   // Project once at a fixed Web Mercator zoom. Every map zoom uses the same alignment.
   function geometry(plan, anchors) {
     if (!anchors || anchors.some(p => !Object.values(p).every(Number.isFinite))) return null;
@@ -38,6 +127,7 @@
         return {x:a.x + (u*d.x + v*d.y)/scale, y:a.y + (u*d.y - v*d.x)/scale};
       },
       overlay(opacity) {
+        if (plan.tiled) return new TileOverlay(plan, (x,y) => unproject(pixel(x,y)), opacity);
         const svg = document.createElementNS(ns, "svg");
         const size = bounds.getSize();
         svg.setAttribute("viewBox", [0,0,size.x,size.y].join(" "));
@@ -56,10 +146,31 @@
   function showOnMap(map, cameraLayer, planMarkers) {
     const select = document.getElementById("fp-focus");
     if (!select) return;
+    const counts = new Map();
+    for (const {id} of planMarkers) counts.set(id, (counts.get(id) || 0) + 1);
     const layers = plans.flatMap(plan => {
       const geo = geometry(plan, plan.anchors);
-      return geo ? [{plan, geo, layer:null}] : [];
+      if (!geo) return [];
+      const bounds = geo.bounds;
+      const size = map.project(bounds.getNorthEast(), 20).subtract(map.project(bounds.getSouthWest(), 20));
+      // Wait until the plan spans at least 320 screen pixels before expanding its cameras.
+      const detailZoom = Math.min(map.getMaxZoom(), 20 + Math.ceil(Math.log2(320 / Math.max(size.x, -size.y))));
+      const count = counts.get(plan.id) || 0;
+      const overview = count > 1 ? L.marker(bounds.getCenter(), {
+        title: plan.name + " · " + count,
+        icon: L.divIcon({className:"fp-count fp-overview", html:String(count), iconSize:[32,32], iconAnchor:[16,16]})
+      }) : null;
+      overview?.on("click", () => {
+        select.value = plan.id;
+        focusPlan({plan,geo,detailZoom});
+      });
+      return [{plan, geo, detailZoom, overview, layer:null}];
     });
+    function focusPlan({plan,geo,detailZoom}) {
+      const fit = map.getBoundsZoom(geo.bounds, false, [32,32]);
+      map.setView(geo.bounds.getCenter(), Math.min(map.getMaxZoom(), Math.max(plan.min_zoom, detailZoom, fit)), {animate:false});
+      update();
+    }
     function update() {
       const visible = [];
       const hidden = new Set();
@@ -67,6 +178,13 @@
       for (const entry of sorted) {
         const inView = map.getZoom() >= entry.plan.min_zoom && map.getBounds().intersects(entry.geo.bounds);
         const overlap = inView && visible.some(item => item.geo.bounds.overlaps(entry.geo.bounds));
+        const summarized = inView && !overlap && entry.overview && map.getZoom() < entry.detailZoom;
+        if (summarized) {
+          if (!map.hasLayer(entry.overview)) entry.overview.addTo(map);
+          hidden.add(entry.plan.id);
+        } else if (entry.overview && map.hasLayer(entry.overview)) {
+          map.removeLayer(entry.overview);
+        }
         if (inView && !overlap) {
           visible.push(entry);
           entry.layer ||= entry.geo.overlay(1);
@@ -83,11 +201,8 @@
     }
     select.addEventListener("change", () => {
       const selected = layers.find(entry => entry.plan.id === select.value);
-      if (selected) {
-        const zoom = Math.max(selected.plan.min_zoom, map.getBoundsZoom(selected.geo.bounds, false, [32,32]));
-        map.setView(selected.geo.bounds.getCenter(), Math.min(24,zoom), {animate:false});
-      }
-      update();
+      if (selected) focusPlan(selected);
+      else update();
     });
     map.on("moveend zoomend", update);
     update();
@@ -96,8 +211,9 @@
   function paperMap(element, plan) {
     const bounds = L.latLngBounds([0,0], [plan.height,plan.width]);
     const map = L.map(element, {crs:L.CRS.Simple, minZoom:-8, maxZoom:5, zoomSnap:0.25, attributionControl:false});
-    L.imageOverlay(imageUrl(plan), bounds).addTo(map);
     map.fitBounds(bounds);
+    const layer = plan.tiled ? new TileOverlay(plan, (x,y) => L.latLng(plan.height-y,x), 1) : L.imageOverlay(imageUrl(plan), bounds);
+    layer.addTo(map);
     return map;
   }
 

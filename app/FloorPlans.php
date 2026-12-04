@@ -12,7 +12,9 @@ final class FloorPlans
     public const MAX_MEGAPIXELS = 200;
     // Each encoded part fits in a single database packet, including on MySQL.
     private const PART_BYTES = 384 * 1024;
-    private const COLUMNS = 'id, name, width, height, min_zoom, anchors';
+    private const COLUMNS = 'id, name, width, height, min_zoom, anchors, mime,
+        CASE WHEN EXISTS (SELECT 1 FROM floor_plan_tiles t WHERE t.plan_id=floor_plans.id
+        AND tile_level=0 AND tile_x=0 AND tile_y=0) THEN 1 ELSE 0 END AS tiled';
 
     public static function migrate(): void
     {
@@ -25,6 +27,11 @@ final class FloorPlans
         DB::pdo()->exec("CREATE TABLE IF NOT EXISTS floor_plan_image_parts (
             plan_id CHAR(24) NOT NULL, part_no INTEGER NOT NULL, image_data {$text} NOT NULL,
             PRIMARY KEY (plan_id, part_no),
+            FOREIGN KEY (plan_id) REFERENCES floor_plans(id) ON DELETE CASCADE
+        )");
+        DB::pdo()->exec("CREATE TABLE IF NOT EXISTS floor_plan_tiles (
+            plan_id CHAR(24) NOT NULL, tile_level INTEGER NOT NULL, tile_x INTEGER NOT NULL, tile_y INTEGER NOT NULL,
+            image_data {$text} NOT NULL, PRIMARY KEY (plan_id, tile_level, tile_x, tile_y),
             FOREIGN KEY (plan_id) REFERENCES floor_plans(id) ON DELETE CASCADE
         )");
         DB::pdo()->exec('CREATE TABLE IF NOT EXISTS floor_plan_cameras (
@@ -40,6 +47,7 @@ final class FloorPlans
         $row['width'] = (int)$row['width'];
         $row['height'] = (int)$row['height'];
         $row['min_zoom'] = (int)$row['min_zoom'];
+        $row['tiled'] = (bool)$row['tiled'];
         $row['anchors'] = $row['anchors'] === null ? null : json_decode($row['anchors'], true, 8, JSON_THROW_ON_ERROR);
         return $row;
     }
@@ -126,7 +134,23 @@ final class FloorPlans
         } finally {
             fclose($source);
         }
+        try {
+            FloorPlanTiles::build($id, $tmp);
+        } catch (\Throwable $error) {
+            // Keep the accepted original usable if this host lacks the image processor.
+            error_log('Floor plan ' . $id . ': ' . $error->getMessage());
+        }
         return $id;
+    }
+
+    public static function imageParts(string $id, bool $metadataOnly = false): \PDOStatement
+    {
+        $stmt = DB::pdo()->prepare($metadataOnly ? 'SELECT mime FROM floor_plans WHERE id=?' :
+            'SELECT p.mime, COALESCE(i.image_data, p.image_data) AS image_data
+             FROM floor_plans p LEFT JOIN floor_plan_image_parts i ON i.plan_id=p.id
+             WHERE p.id=? ORDER BY i.part_no');
+        $stmt->execute([$id]);
+        return $stmt;
     }
 
     public static function calibrate(array $plan, array $input): void

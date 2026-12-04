@@ -6,6 +6,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/PortalI18nCatalog.php';
 require_once __DIR__ . '/VideoWalls.php';
 require_once __DIR__ . '/FloorPlans.php';
+require_once __DIR__ . '/FloorPlanTiles.php';
 require_once __DIR__ . '/Pages/FloorPlanPages.php';
 require_once __DIR__ . '/VideoWallPages.php';
 require_once __DIR__ . '/VideoWallTranslations.php';

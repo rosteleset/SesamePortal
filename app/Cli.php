@@ -29,6 +29,10 @@ final class Cli
     {
         DB::migrate();
         $command = $argv[1] ?? 'help';
+        if ($command === 'build-plan-tiles') {
+            FloorPlanTiles::buildMissing();
+            return;
+        }
 
         if ($command === 'migrate') {
             echo "migrated\n";
@@ -91,10 +95,15 @@ final class Cli
             }
             self::restore($path);
             echo "backup restored: {$path}\n";
+            try {
+                FloorPlanTiles::buildMissing();
+            } catch (\Throwable $e) {
+                fwrite(STDERR, "Tile generation incomplete. Retry with build-plan-tiles. " . $e->getMessage() . "\n");
+            }
             return;
         }
 
-        echo "commands: migrate, create-admin, rotate-tokens, rotate-secrets, backup, restore\n";
+        echo "commands: migrate, build-plan-tiles, create-admin, rotate-tokens, rotate-secrets, backup, restore\n";
     }
 
     private static function rotateSecrets(): int
@@ -156,6 +165,7 @@ final class Cli
             // when user IDs/password hashes are restored from an older snapshot.
             $pdo->exec('DELETE FROM portal_sessions');
             $pdo->exec('DELETE FROM remembered_logins');
+            $pdo->exec('DELETE FROM floor_plan_tiles');
             foreach (array_reverse(self::BACKUP_TABLES) as $table) {
                 $pdo->exec('DELETE FROM ' . $table);
             }

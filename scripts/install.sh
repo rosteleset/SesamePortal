@@ -161,7 +161,7 @@ install_packages() {
   if command -v apt-get >/dev/null 2>&1; then
     apt-get update
     DEBIAN_FRONTEND=noninteractive apt-get install -y \
-      nginx certbot php-fpm php-cli php-sqlite3 php-curl php-mbstring sqlite3 rsync sudo
+      nginx certbot php-fpm php-cli php-sqlite3 php-curl php-mbstring sqlite3 rsync sudo libvips-tools
   fi
 }
 
@@ -430,6 +430,7 @@ main() {
   copy_release
   write_config
   run_portal_cli migrate
+  run_portal_cli build-plan-tiles
   if [[ "$SKIP_ADMIN_UPDATE" == "1" ]]; then
     echo "repair mode: admin password omitted, existing admin users are unchanged"
   else
