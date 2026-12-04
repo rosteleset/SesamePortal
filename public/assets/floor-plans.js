@@ -1,5 +1,9 @@
 (() => {
   "use strict";
+  const upload = document.querySelector('input[type="file"][name="image"][data-max-bytes]');
+  upload?.addEventListener("change", () => {
+    upload.setCustomValidity(upload.files[0]?.size > Number(upload.dataset.maxBytes) ? upload.dataset.limitMessage : "");
+  });
   if (!window.L) return;
   const plans = JSON.parse(document.getElementById("fp-data")?.textContent || "[]");
   const ns = "http://www.w3.org/2000/svg";

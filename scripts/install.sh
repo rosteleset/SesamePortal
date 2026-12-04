@@ -268,11 +268,11 @@ floor_plan_location() {
   local fpm="$1"
   cat <<NGINX
     location = /admin/floor-plans {
-        client_max_body_size 5m;
+        client_max_body_size 25m;
         include fastcgi_params;
         fastcgi_param SCRIPT_FILENAME $INSTALL_DIR/public/index.php;
         fastcgi_param HTTPS \$https if_not_empty;
-        fastcgi_param PHP_VALUE "upload_max_filesize=4M";
+        fastcgi_param PHP_VALUE "upload_max_filesize=24M\npost_max_size=25M";
         fastcgi_param SESAME_PORTAL_STATE_DIR "$STATE_DIR";
         fastcgi_param SESAME_PORTAL_CONFIG "$STATE_DIR/config.php";
         fastcgi_pass $fpm;
