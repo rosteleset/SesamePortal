@@ -489,7 +489,7 @@ final class I18nCatalog
                 'settings.mapSave' => 'Сохранить настройки карты',
                 'settings.mapSaved' => 'Настройки карты сохранены',
                 'settings.mapInvalid' => 'Укажите широту от -90 до 90 и долготу от -180 до 180.',
-                'settings.mapZoomInvalid' => 'Укажите масштаб от 0 до 19.',
+                'settings.mapZoomInvalid' => 'Укажите масштаб от 0 до 24.',
                 'js.mapProviderUnavailable' => 'Провайдер карт недоступен. Используется OpenStreetMap.',
             ],
             'en' => [
@@ -510,7 +510,7 @@ final class I18nCatalog
                 'settings.mapSave' => 'Save map settings',
                 'settings.mapSaved' => 'Map settings saved',
                 'settings.mapInvalid' => 'Enter a latitude from -90 to 90 and a longitude from -180 to 180.',
-                'settings.mapZoomInvalid' => 'Enter a zoom level from 0 to 19.',
+                'settings.mapZoomInvalid' => 'Enter a zoom level from 0 to 24.',
                 'js.mapProviderUnavailable' => 'The map provider is unavailable. OpenStreetMap is being used.',
             ],
             'de' => [
@@ -531,7 +531,7 @@ final class I18nCatalog
                 'settings.mapSave' => 'Karteneinstellungen speichern',
                 'settings.mapSaved' => 'Karteneinstellungen gespeichert',
                 'settings.mapInvalid' => 'Geben Sie einen Breitengrad von -90 bis 90 und einen Längengrad von -180 bis 180 ein.',
-                'settings.mapZoomInvalid' => 'Geben Sie eine Zoomstufe von 0 bis 19 ein.',
+                'settings.mapZoomInvalid' => 'Geben Sie eine Zoomstufe von 0 bis 24 ein.',
                 'js.mapProviderUnavailable' => 'Der Kartenanbieter ist nicht verfügbar. OpenStreetMap wird verwendet.',
             ],
             'fr' => [
@@ -552,7 +552,7 @@ final class I18nCatalog
                 'settings.mapSave' => 'Enregistrer les paramètres de la carte',
                 'settings.mapSaved' => 'Paramètres de la carte enregistrés',
                 'settings.mapInvalid' => 'Saisissez une latitude comprise entre -90 et 90 et une longitude comprise entre -180 et 180.',
-                'settings.mapZoomInvalid' => 'Saisissez un niveau de zoom compris entre 0 et 19.',
+                'settings.mapZoomInvalid' => 'Saisissez un niveau de zoom compris entre 0 et 24.',
                 'js.mapProviderUnavailable' => 'Le fournisseur de cartes est indisponible. OpenStreetMap est utilisé.',
             ],
             'es' => [
@@ -573,7 +573,7 @@ final class I18nCatalog
                 'settings.mapSave' => 'Guardar configuración del mapa',
                 'settings.mapSaved' => 'Configuración del mapa guardada',
                 'settings.mapInvalid' => 'Introduzca una latitud entre -90 y 90 y una longitud entre -180 y 180.',
-                'settings.mapZoomInvalid' => 'Introduzca un nivel de zoom entre 0 y 19.',
+                'settings.mapZoomInvalid' => 'Introduzca un nivel de zoom entre 0 y 24.',
                 'js.mapProviderUnavailable' => 'El proveedor de mapas no está disponible. Se utiliza OpenStreetMap.',
             ],
             'it' => [
@@ -594,7 +594,7 @@ final class I18nCatalog
                 'settings.mapSave' => 'Salva impostazioni della mappa',
                 'settings.mapSaved' => 'Impostazioni della mappa salvate',
                 'settings.mapInvalid' => 'Inserisci una latitudine da -90 a 90 e una longitudine da -180 a 180.',
-                'settings.mapZoomInvalid' => 'Inserisci un livello di zoom da 0 a 19.',
+                'settings.mapZoomInvalid' => 'Inserisci un livello di zoom da 0 a 24.',
                 'js.mapProviderUnavailable' => 'Il fornitore di mappe non è disponibile. Viene usato OpenStreetMap.',
             ],
             'pt' => [
@@ -615,7 +615,7 @@ final class I18nCatalog
                 'settings.mapSave' => 'Guardar definições do mapa',
                 'settings.mapSaved' => 'Definições do mapa guardadas',
                 'settings.mapInvalid' => 'Introduza uma latitude entre -90 e 90 e uma longitude entre -180 e 180.',
-                'settings.mapZoomInvalid' => 'Introduza um nível de zoom entre 0 e 19.',
+                'settings.mapZoomInvalid' => 'Introduza um nível de zoom entre 0 e 24.',
                 'js.mapProviderUnavailable' => 'O fornecedor de mapas não está disponível. Está a ser usado o OpenStreetMap.',
             ],
             'bg' => [
@@ -636,7 +636,7 @@ final class I18nCatalog
                 'settings.mapSave' => 'Запази настройките на картата',
                 'settings.mapSaved' => 'Настройките на картата са запазени',
                 'settings.mapInvalid' => 'Въведете географска ширина от -90 до 90 и географска дължина от -180 до 180.',
-                'settings.mapZoomInvalid' => 'Въведете ниво на мащабиране от 0 до 19.',
+                'settings.mapZoomInvalid' => 'Въведете ниво на мащабиране от 0 до 24.',
                 'js.mapProviderUnavailable' => 'Доставчикът на карти не е достъпен. Използва се OpenStreetMap.',
             ],
             'pl' => [
@@ -657,7 +657,7 @@ final class I18nCatalog
                 'settings.mapSave' => 'Zapisz ustawienia mapy',
                 'settings.mapSaved' => 'Ustawienia mapy zostały zapisane',
                 'settings.mapInvalid' => 'Wprowadź szerokość geograficzną od -90 do 90 i długość geograficzną od -180 do 180.',
-                'settings.mapZoomInvalid' => 'Wprowadź poziom powiększenia od 0 do 19.',
+                'settings.mapZoomInvalid' => 'Wprowadź poziom powiększenia od 0 do 24.',
                 'js.mapProviderUnavailable' => 'Dostawca map jest niedostępny. Używany jest OpenStreetMap.',
             ],
             'zh' => [
@@ -678,7 +678,7 @@ final class I18nCatalog
                 'settings.mapSave' => '保存地图设置',
                 'settings.mapSaved' => '地图设置已保存',
                 'settings.mapInvalid' => '请输入 -90 到 90 之间的纬度以及 -180 到 180 之间的经度。',
-                'settings.mapZoomInvalid' => '请输入 0 到 19 之间的缩放级别。',
+                'settings.mapZoomInvalid' => '请输入 0 到 24 之间的缩放级别。',
                 'js.mapProviderUnavailable' => '地图提供商不可用，正在使用 OpenStreetMap。',
             ],
             'ja' => [
@@ -699,7 +699,7 @@ final class I18nCatalog
                 'settings.mapSave' => '地図設定を保存',
                 'settings.mapSaved' => '地図設定を保存しました',
                 'settings.mapInvalid' => '緯度は -90～90、経度は -180～180 の範囲で入力してください。',
-                'settings.mapZoomInvalid' => 'ズームレベルは 0～19 の範囲で入力してください。',
+                'settings.mapZoomInvalid' => 'ズームレベルは 0～24 の範囲で入力してください。',
                 'js.mapProviderUnavailable' => '地図プロバイダーを利用できないため、OpenStreetMap を使用しています。',
             ],
             'ko' => [
@@ -720,7 +720,7 @@ final class I18nCatalog
                 'settings.mapSave' => '지도 설정 저장',
                 'settings.mapSaved' => '지도 설정을 저장했습니다',
                 'settings.mapInvalid' => '위도는 -90~90, 경도는 -180~180 범위로 입력하세요.',
-                'settings.mapZoomInvalid' => '확대 수준을 0~19 범위로 입력하세요.',
+                'settings.mapZoomInvalid' => '확대 수준을 0~24 범위로 입력하세요.',
                 'js.mapProviderUnavailable' => '지도 제공업체를 사용할 수 없어 OpenStreetMap을 사용합니다.',
             ],
             'ar' => [
@@ -741,7 +741,7 @@ final class I18nCatalog
                 'settings.mapSave' => 'حفظ إعدادات الخريطة',
                 'settings.mapSaved' => 'تم حفظ إعدادات الخريطة',
                 'settings.mapInvalid' => 'أدخل خط عرض من -90 إلى 90 وخط طول من -180 إلى 180.',
-                'settings.mapZoomInvalid' => 'أدخل مستوى تكبير من 0 إلى 19.',
+                'settings.mapZoomInvalid' => 'أدخل مستوى تكبير من 0 إلى 24.',
                 'js.mapProviderUnavailable' => 'مزود الخرائط غير متاح. يجري استخدام OpenStreetMap.',
             ],
             'hy' => [
@@ -762,7 +762,7 @@ final class I18nCatalog
                 'settings.mapSave' => 'Պահպանել քարտեզի կարգավորումները',
                 'settings.mapSaved' => 'Քարտեզի կարգավորումները պահպանվել են',
                 'settings.mapInvalid' => 'Մուտքագրեք լայնություն -90-ից 90 և երկայնություն -180-ից 180 միջակայքում։',
-                'settings.mapZoomInvalid' => 'Մուտքագրեք խոշորացման մակարդակ 0-ից 19 միջակայքում։',
+                'settings.mapZoomInvalid' => 'Մուտքագրեք խոշորացման մակարդակ 0-ից 24 միջակայքում։',
                 'js.mapProviderUnavailable' => 'Քարտեզի մատակարարն անհասանելի է։ Օգտագործվում է OpenStreetMap-ը։',
             ],
         ];

@@ -103,6 +103,8 @@ final class DB
         )');
         self::ensureIndex('rbt_authbackend_secrets', 'idx_rbt_authbackend_expires', 'expires_at');
         VideoWalls::migrate();
+        FloorPlans::migrate();
+        self::ensureIndex('floor_plan_cameras', 'idx_floor_plan_cameras_plan', 'plan_id');
         self::ensureIndex('video_walls', 'idx_video_walls_user', 'user_id');
 
         self::ensureColumn('users', 'admin_comment', 'TEXT');

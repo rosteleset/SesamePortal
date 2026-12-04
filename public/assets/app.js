@@ -7,6 +7,7 @@
   let previewPageSuspended = false;
   initMapProviderSettings();
   initMap();
+  window.SesameFloorPlans?.editor(addBaseMapLayer, configuredMapCenter, configuredMapZoom);
   initCameraPositionEditor();
   initPlayer();
   initPreviewRefresh();
@@ -30,23 +31,27 @@
     if (!window.L || !window.SESAME_CAMERAS || !document.getElementById("map")) return;
 
     const cameras = window.SESAME_CAMERAS || [];
+    const floorPlans = window.SesameFloorPlans;
     const visibleCameras = cameras.filter((camera) => Number.isFinite(camera.lat) && Number.isFinite(camera.lng));
     const container = document.getElementById("map");
-    const map = L.map(container, { zoomControl: true });
+    const map = L.map(container, { zoomControl: true, maxZoom: 24 });
     setPlainLeafletAttribution(map);
     const center = configuredMapCenter();
     map.setView([center.lat, center.lng], configuredMapZoom());
     void addBaseMapLayer(map, container);
 
     const markerLayer = cameraMarkerLayer();
+    const planMarkers = [];
     visibleCameras.forEach((camera) => {
       const marker = L.marker([camera.lat, camera.lng], { icon: cameraIcon(camera.direction, camera.viewAngle, 42) });
       marker.bindPopup(cameraPopupHtml(camera), { className: "camera-popup", maxWidth: 280 });
       markerLayer.addLayer(marker);
+      if (camera.planId) planMarkers.push({id: camera.planId, marker});
     });
     markerLayer.addTo(map);
 
     fitMapToCameras(map, visibleCameras);
+    floorPlans?.showOnMap(map, markerLayer, planMarkers);
     map.on("popupopen", (event) => initPreviewRefresh(event.popup.getElement()));
     map.on("popupclose", (event) => disposePreviewRefresh(event.popup.getElement()));
   }
@@ -79,7 +84,7 @@
     const defaultLatitude = mapDefaultCoordinate(container.dataset.defaultLat, 25.2048, -90, 90);
     const defaultLongitude = mapDefaultCoordinate(container.dataset.defaultLng, 55.2708, -180, 180);
     const start = hasPoint(committed) ? [committed.lat, committed.lng] : [defaultLatitude, defaultLongitude];
-    const editorMap = L.map(container, { zoomControl: true }).setView(
+    const editorMap = L.map(container, { zoomControl: true, maxZoom: 24 }).setView(
       start,
       hasPoint(committed) ? 16 : configuredMapZoom()
     );
@@ -357,14 +362,14 @@
 
   function configuredMapZoom() {
     const zoom = Number(mapProviderConfig().defaultZoom);
-    return Number.isInteger(zoom) && zoom >= 0 && zoom <= 19 ? zoom : 10;
+    return Number.isInteger(zoom) && zoom >= 0 && zoom <= 24 ? zoom : 10;
   }
 
   async function addBaseMapLayer(map, container) {
     const config = mapProviderConfig();
     if (config.provider === "yandex" && config.tileUrl) {
       const layer = L.tileLayer(config.tileUrl, {
-        maxZoom: Number(config.maxZoom) || 20
+        maxNativeZoom: Number(config.maxZoom) || 20, maxZoom: 24
       }).addTo(map);
       const logo = addYandexMapLogo(map, config);
       layer.once("tileerror", () => fallbackToOsm(map, container, layer, logo));
@@ -382,7 +387,7 @@
         if (!session.tileUrl) throw new Error("Missing tile URL");
 
         const layer = L.tileLayer(session.tileUrl, {
-          maxZoom: Number(session.maxZoom) || 22,
+          maxNativeZoom: Number(session.maxZoom) || 22, maxZoom: 24,
           attribution: '<a href="https://maps.google.com/" target="_blank" rel="noopener">Google Maps</a>'
         }).addTo(map);
         const stopAttribution = installGoogleMapAttribution(map, config.attributionUrl);
@@ -405,7 +410,7 @@
 
   function addOsmBaseLayer(map) {
     return L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom: 19,
+      maxNativeZoom: 19, maxZoom: 24,
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'
     }).addTo(map);
   }
@@ -467,7 +472,7 @@
         south: String(bounds.getSouth()),
         east: String(bounds.getEast()),
         west: String(bounds.getWest()),
-        zoom: String(Math.round(map.getZoom()))
+        zoom: String(Math.min(22, Math.round(map.getZoom())))
       });
       try {
         const response = await fetch(`${endpoint}?${params}`, {

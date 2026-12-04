@@ -12,7 +12,7 @@ final class PortalSettings
     public const DEFAULT_MAP_LONGITUDE = 55.2708;
     public const DEFAULT_MAP_ZOOM = 10;
     public const MIN_MAP_ZOOM = 0;
-    public const MAX_MAP_ZOOM = 19;
+    public const MAX_MAP_ZOOM = 24;
     public const DEFAULT_MAP_PROVIDER = 'osm';
     public const MAP_PROVIDERS = ['osm', 'yandex', 'google'];
 

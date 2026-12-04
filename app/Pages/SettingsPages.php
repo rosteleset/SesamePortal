@@ -86,7 +86,7 @@ trait SettingsPages
                     $mapSettings['zoom'] = $zoomValid ? $zoom : $zoomInput;
                     $mapSettings['provider'] = $provider ?? PortalSettings::DEFAULT_MAP_PROVIDER;
                 } elseif (!$zoomValid) {
-                    $message = self::t('settings.mapZoomInvalid', 'Укажите масштаб от 0 до 19.');
+                    $message = self::t('settings.mapZoomInvalid', 'Укажите масштаб от 0 до 24.');
                     $messageClass = 'danger';
                     $mapSettings['latitude'] = $latitude;
                     $mapSettings['longitude'] = $longitude;
@@ -225,6 +225,7 @@ trait SettingsPages
             'Оставьте пустым, чтобы сохранить текущий ключ'
         );
         echo '<section class="panel portal-map-settings-panel">';
+        echo '<p><a class="btn" href="/admin/floor-plans">' . self::fpText('Планы помещений', 'Floor plans') . '</a></p>';
         echo '<div class="section-head"><div><h2>' . self::t('settings.mapTitle', 'Настройки карты') . '</h2>';
         echo '<p class="muted">' . Util::h(self::t(
             'settings.mapProviderHint',
