@@ -29,11 +29,7 @@ trait FloorPlanPages
         $etag = '"' . $id . '"';
         $cached = ($_SERVER['HTTP_IF_NONE_MATCH'] ?? '') === $etag;
         // Earlier plans have one inline image. New uploads use ordered parts.
-        $stmt = DB::pdo()->prepare($cached ? 'SELECT mime FROM floor_plans WHERE id=?' :
-            'SELECT p.mime, COALESCE(i.image_data, p.image_data) AS image_data
-             FROM floor_plans p LEFT JOIN floor_plan_image_parts i ON i.plan_id=p.id
-             WHERE p.id=? ORDER BY i.part_no');
-        $stmt->execute([$id]);
+        $stmt = FloorPlans::imageParts($id, $cached);
         $row = $stmt->fetch();
         if (!$row) {
             http_response_code(404);
@@ -51,6 +47,37 @@ trait FloorPlanPages
         do {
             echo base64_decode($row['image_data']);
         } while ($row = $stmt->fetch());
+    }
+
+    private static function floorPlanTile(): void
+    {
+        $user = Auth::requireLogin();
+        session_write_close();
+        $id = (string)($_GET['id'] ?? '');
+        $params = [$id];
+        foreach (['level', 'x', 'y'] as $key) {
+            $n = filter_var($_GET[$key] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 100000000]]);
+            if ($n === false) { http_response_code(404); return; }
+            $params[] = $n;
+        }
+        if (!preg_match('/^[a-f0-9]{24}$/D', $id) || !Repo::floorPlanAllowed($user, $id)) {
+            http_response_code(404);
+            return;
+        }
+        $etag = '"' . implode('-', $params) . '"';
+        $cached = ($_SERVER['HTTP_IF_NONE_MATCH'] ?? '') === $etag;
+        $stmt = DB::pdo()->prepare('SELECT ' . ($cached ? '1' : 'image_data') . ' FROM floor_plan_tiles WHERE plan_id=? AND tile_level=? AND tile_x=? AND tile_y=?');
+        $stmt->execute($params);
+        $data = $stmt->fetchColumn();
+        if ($data === false) { http_response_code(404); return; }
+        header('Cache-Control: private, no-cache');
+        header('ETag: ' . $etag);
+        if ($cached) { http_response_code(304); return; }
+        $bytes = base64_decode($data);
+        header('Content-Type: image/webp');
+        header('Content-Length: ' . strlen($bytes));
+        header('X-Content-Type-Options: nosniff');
+        echo $bytes;
     }
 
     private static function floorPlanSettings(): void

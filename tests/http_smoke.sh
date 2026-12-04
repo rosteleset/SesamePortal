@@ -323,6 +323,18 @@ plan_url="$(curl -fsS -o /dev/null -w '%{redirect_url}' -b "$COOKIE_JAR" \
 plan_id="${plan_url##*id=}"
 [[ "$plan_id" =~ ^[0-9a-f]{24}$ ]]
 curl -fsS -b "$COOKIE_JAR" "http://127.0.0.1:$PORT/viewer/map/plan-image?id=$plan_id" | cmp "$STATE_DIR/plan.png" -
+if command -v vips >/dev/null; then
+  tile="http://127.0.0.1:$PORT/viewer/map/plan-tile?id=$plan_id"
+  curl -fsS -b "$COOKIE_JAR" "$tile&level=8&x=0&y=0" -o "$STATE_DIR/overview.webp" -D "$STATE_DIR/tile-headers"
+  test "$(vipsheader -f width "$STATE_DIR/overview.webp")" = 256
+  test "$(vipsheader -f height "$STATE_DIR/overview.webp")" = 192
+  curl -fsS -b "$COOKIE_JAR" "$tile&level=13&x=15&y=11" -o "$STATE_DIR/detail.webp"
+  test "$(vipsheader -f width "$STATE_DIR/detail.webp")" = 512
+  etag="$(sed -n 's/^[Ee][Tt][Aa][Gg]: //p' "$STATE_DIR/tile-headers" | tr -d '\r')"
+  test "$(curl -s -o /dev/null -w '%{http_code}' -b "$COOKIE_JAR" -H "If-None-Match: $etag" "$tile&level=8&x=0&y=0")" = 304
+  test "$(curl -s -o /dev/null -w '%{http_code}' "$tile&level=8&x=0&y=0")" = 303
+  test "$(curl -s -o /dev/null -w '%{http_code}' -b "$COOKIE_JAR" "$tile&level=13&x=16&y=11")" = 404
+fi
 missing_csrf_refresh_status="$(
   curl -sS -o /dev/null -w '%{http_code}' -b "$COOKIE_JAR" -c "$COOKIE_JAR" \
     -d "action=refresh_server" -d "id=2" \

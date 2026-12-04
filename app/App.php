@@ -46,8 +46,13 @@ final class App
 
     public static function run(): void
     {
-        DB::migrate();
         $path = Util::path();
+        if ($path === '/viewer/map/plan-tile') {
+            if (!in_array($_SERVER['REQUEST_METHOD'], ['GET','HEAD'], true)) { http_response_code(405); return; }
+            self::floorPlanTile();
+            return;
+        }
+        DB::migrate();
         // Machine API: authenticate its Bearer credential, without browser session/CSRF.
         if ($path === RbtAuthBackend::REGISTRATION_PATH) {
             [$status, $payload] = RbtAuthBackend::registerRequest();

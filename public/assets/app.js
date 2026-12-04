@@ -41,17 +41,29 @@
     void addBaseMapLayer(map, container);
 
     const markerLayer = cameraMarkerLayer();
+    const planLayer = cameraMarkerLayer(true);
     const planMarkers = [];
     visibleCameras.forEach((camera) => {
-      const marker = L.marker([camera.lat, camera.lng], { icon: cameraIcon(camera.direction, camera.viewAngle, 42) });
+      const onPlan = Boolean(camera.planId);
+      const marker = L.marker([camera.lat, camera.lng], {
+        icon: cameraIcon(camera.direction, camera.viewAngle, onPlan ? 24 : 42, onPlan),
+        title: camera.name, alt: camera.name
+      });
       marker.bindPopup(cameraPopupHtml(camera), { className: "camera-popup", maxWidth: 280 });
-      markerLayer.addLayer(marker);
-      if (camera.planId) planMarkers.push({id: camera.planId, marker});
+      if (onPlan) {
+        marker.on("popupopen", () => marker.getElement()?.classList.add("fp-selected"));
+        marker.on("popupclose", () => marker.getElement()?.classList.remove("fp-selected"));
+        planMarkers.push({id: camera.planId, marker});
+        planLayer.addLayer(marker);
+      } else {
+        markerLayer.addLayer(marker);
+      }
     });
     markerLayer.addTo(map);
+    if (planMarkers.length) planLayer.addTo(map);
 
     fitMapToCameras(map, visibleCameras);
-    floorPlans?.showOnMap(map, markerLayer, planMarkers);
+    floorPlans?.showOnMap(map, planLayer, planMarkers);
     map.on("popupopen", (event) => initPreviewRefresh(event.popup.getElement()));
     map.on("popupclose", (event) => disposePreviewRefresh(event.popup.getElement()));
   }
@@ -507,7 +519,7 @@
     };
   }
 
-  function cameraMarkerLayer() {
+  function cameraMarkerLayer(onPlan = false) {
     if (typeof L.markerClusterGroup !== "function") {
       return L.layerGroup();
     }
@@ -516,10 +528,13 @@
       showCoverageOnHover: false,
       removeOutsideVisibleBounds: true,
       spiderfyOnMaxZoom: true,
-      disableClusteringAtZoom: 18,
-      maxClusterRadius: 56,
+      disableClusteringAtZoom: onPlan ? null : 18,
+      maxClusterRadius: onPlan ? zoom => zoom < 18 ? 80 : 26 : 56,
       iconCreateFunction(cluster) {
         const count = cluster.getChildCount();
+        if (onPlan) {
+          return L.divIcon({className: "fp-count", html: String(count), iconSize: [26,26], iconAnchor: [13,13]});
+        }
         return L.divIcon({
           className: "camera-cluster-icon",
           html: `<div class="camera-cluster" data-digits="${String(count).length}"><span>${escapeHtml(count)}</span></div>`,
@@ -619,14 +634,15 @@
     return `${url.pathname}${url.search}${url.hash}`;
   }
 
-  function cameraIcon(direction, viewAngle = 60, markerHitSize = 42) {
+  function cameraIcon(direction, viewAngle = 60, markerHitSize = 42, onPlan = false) {
     const angle = normalizeDirection(direction);
     const fov = clamp(Number(viewAngle) || 60, 12, 170);
-    const coneLength = 72;
-    const coneWidth = Math.round(clamp(2 * Math.tan(fov * Math.PI / 360) * coneLength, 34, 132));
-    const hitSize = Math.round(clamp(Number(markerHitSize) || 42, 30, 72));
+    const coneLength = onPlan ? 38 : 72;
+    const width = 2 * Math.tan(fov * Math.PI / 360) * coneLength;
+    const coneWidth = Math.round(onPlan ? width : clamp(width, 34, 132));
+    const hitSize = Math.round(clamp(Number(markerHitSize) || 42, 24, 72));
     return L.divIcon({
-      className: "camera-marker-icon",
+      className: onPlan ? "camera-marker-icon fp-camera" : "camera-marker-icon",
       html: `<div class="camera-marker" style="--camera-direction:${angle}deg;--camera-cone-width:${coneWidth}px;--camera-cone-length:${coneLength}px"><span class="camera-view-cone"></span><span class="camera-marker-dot">●</span></div>`,
       iconSize: [hitSize, hitSize],
       iconAnchor: [hitSize / 2, hitSize / 2],
