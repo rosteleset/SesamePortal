@@ -101,7 +101,10 @@ trait FloorPlanPages
                 } elseif ($action === 'calibrate') {
                     FloorPlans::calibrate($plan, $_POST);
                 } elseif ($action === 'place') {
-                    FloorPlans::place($plan, (int)($_POST['camera'] ?? 0), $_POST['x'] ?? null, $_POST['y'] ?? null, (string)($_POST['revision'] ?? ''));
+                    $camera = (int)($_POST['camera'] ?? 0);
+                    FloorPlans::place($plan, $camera, $_POST['x'] ?? null, $_POST['y'] ?? null,
+                        (string)($_POST['revision'] ?? ''), $_POST['direction_deg'] ?? null, $_POST['view_angle_deg'] ?? null);
+                    Util::redirect('/admin/floor-plans?id=' . rawurlencode($id) . '&camera=' . $camera . '#fp-placement');
                 } elseif ($action === 'unplace') {
                     DB::pdo()->prepare('DELETE FROM floor_plan_cameras WHERE plan_id=? AND camera_id=?')->execute([$id, (int)($_POST['camera'] ?? 0)]);
                 } elseif ($action === 'delete' && ($_POST['confirmed'] ?? '') === '1') {
@@ -110,12 +113,14 @@ trait FloorPlanPages
                 } else {
                     throw new InvalidArgumentException('plan');
                 }
-                Util::redirect('/admin/floor-plans' . ($id === '' ? '' : '?id=' . rawurlencode($id)) . ($action === 'place' || $action === 'unplace' ? '#fp-placement' : ''));
+                Util::redirect('/admin/floor-plans' . ($id === '' ? '' : '?id=' . rawurlencode($id)) . ($action === 'unplace' ? '#fp-placement' : ''));
             } catch (InvalidArgumentException $e) {
                 http_response_code(422);
                 $error = match ($e->getMessage()) {
                     'image' => $limits,
                     'revision' => self::fpText('Привязка изменилась. Укажите точку ещё раз.', 'Alignment has changed. Select the position again.'),
+                    'direction_deg' => self::fpText('Введите направление от 0 до 359°.', 'Enter a direction from 0 to 359°.'),
+                    'view_angle_deg' => self::fpText('Введите угол обзора от 1 до 180°.', 'Enter a field of view from 1 to 180°.'),
                     'zoom' => self::fpText('Масштаб должен быть от 0 до 24.', 'Choose a zoom level from 0 to 24.'),
                     'name' => self::fpText('Введите название до 160 символов.', 'Enter a name of up to 160 characters.'),
                     'separation' => self::fpText('Выберите две разные точки на плане и на карте.', 'Choose two distinct points on both the plan and the map.'),
@@ -173,15 +178,20 @@ trait FloorPlanPages
 
     private static function floorPlanPlacement(array $plan): void
     {
-        $rows = DB::pdo()->query('SELECT c.id,c.name,fp.plan_id,c.latitude,c.longitude,p.name AS plan_name FROM cameras c LEFT JOIN floor_plan_cameras fp ON fp.camera_id=c.id LEFT JOIN floor_plans p ON p.id=fp.plan_id ORDER BY c.name,c.id')->fetchAll();
+        $rows = DB::pdo()->query('SELECT c.id,c.name,fp.plan_id,c.latitude,c.longitude,c.direction_deg,c.view_angle_deg,p.name AS plan_name FROM cameras c LEFT JOIN floor_plan_cameras fp ON fp.camera_id=c.id LEFT JOIN floor_plans p ON p.id=fp.plan_id ORDER BY c.name,c.id')->fetchAll();
         echo '<section class="panel" id="fp-placement"><h2>' . self::fpText('Камеры на плане', 'Cameras on plan') . '</h2><form method="post" id="fp-place" class="form">' . Csrf::field()
             . '<input type="hidden" name="revision" value="' . FloorPlans::revision($plan['anchors']) . '">'
             . '<label>' . self::fpText('Камера', 'Camera') . '<select name="camera" required><option value="">' . self::fpText('Выберите камеру', 'Select a camera') . '</option>';
         foreach ($rows as $row) {
             $here = $row['plan_id'] === $plan['id'];
             echo '<option value="' . (int)$row['id'] . '"' . ((int)($_GET['camera'] ?? 0) === (int)$row['id'] ? ' selected' : '') . ($here ? ' data-lat="' . Util::h($row['latitude'] ?? '') . '" data-lng="' . Util::h($row['longitude'] ?? '') . '"' : '')
+                . ' data-direction="' . (int)$row['direction_deg'] . '" data-angle="' . (int)$row['view_angle_deg'] . '"'
                 . ' data-name="' . Util::h($row['name']) . '">' . Util::h($row['name'] . ($row['plan_name'] ? ' · ' . $row['plan_name'] : '')) . '</option>';
         }
-        echo '</select></label><p>' . self::fpText('Выберите камеру и укажите её положение на плане. Сохранение переносит камеру с прежнего плана.', 'Select a camera and click its position. Saving moves it from any previous plan.') . '</p><input type="hidden" name="x"><input type="hidden" name="y"><div id="fp-camera-map" class="fp-map"></div><div class="fp-toolbar"><button class="btn primary" name="action" value="place" disabled>' . self::fpText('Сохранить положение', 'Save position') . '</button><button class="btn" name="action" value="unplace" disabled>' . self::fpText('Снять с плана', 'Remove from plan') . '</button></div></form></section>';
+        echo '</select></label><div class="form-row"><label>' . self::fpText('Направление (°, 0 — север)', 'Direction (°, 0 is north)')
+            . '<input name="direction_deg" type="number" min="0" max="359" required disabled></label><label>' . self::fpText('Угол обзора (°)', 'Field of view (°)')
+            . '<input name="view_angle_deg" type="number" min="1" max="180" required disabled></label></div>'
+            . '<p>' . self::fpText('Выберите камеру в списке или на плане. Чтобы повернуть сектор, потяните за точку на его конце. Чтобы перенести камеру, щёлкните по новому месту и сохраните изменения.', 'Select a camera from the list or on the plan. Drag the handle at the end of the sector to rotate it. To move the camera, click its new position and save your changes.') . '</p>'
+            . '<input type="hidden" name="x"><input type="hidden" name="y"><div id="fp-camera-map" class="fp-map"></div><div class="fp-toolbar"><button class="btn primary" name="action" value="place" disabled>' . self::fpText('Сохранить изменения', 'Save changes') . '</button><button class="btn" name="action" value="unplace" formnovalidate disabled>' . self::fpText('Снять с плана', 'Remove from plan') . '</button></div></form></section>';
     }
 }

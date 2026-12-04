@@ -120,6 +120,7 @@
     const offset = pixel(0,0).subtract(bounds.min);
     return {
       bounds: geoBounds,
+      rotationDeg: Math.atan2(v, u) * 180 / Math.PI,
       // Inverse mapping is only for drawing saved geographic positions on the image.
       onImage(lat, lng) {
         const d = project(lat, near(lng)).subtract(origin);
@@ -285,11 +286,58 @@
 
   function placementEditor(plan, geo, form) {
     const paper = paperMap(document.getElementById("fp-camera-map"), plan);
-    const select = form.elements.camera;
+    const {camera: select, direction_deg: direction, view_angle_deg: angle} = form.elements;
+    const save = form.querySelector('[value="place"]');
+    const unplace = form.querySelector('[value="unplace"]');
     const marks = L.layerGroup().addTo(paper);
+    const preview = L.layerGroup();
+    const sector = L.polygon([], {color:"#006876", weight:1.5, fillOpacity:0.22, interactive:false}).addTo(preview);
+    const axis = L.polyline([], {color:"#006876", weight:2, dashArray:"5 4", interactive:false}).addTo(preview);
+    const handle = L.marker([0,0], {draggable:true, keyboard:false, bubblingMouseEvents:false,
+      icon:L.divIcon({className:"camera-direction-handle", iconSize:[22,22]})}).addTo(preview);
     let pending = null;
-    function draw() {
+    let center = null;
+
+    function renderSector(dragging = false) {
+      const current = select.selectedOptions[0];
+      const valid = center && direction.validity.valid && angle.validity.valid;
+      const dirty = current && (direction.valueAsNumber !== Number(current.dataset.direction) || angle.valueAsNumber !== Number(current.dataset.angle));
+      save.disabled = !valid || (!pending && !dirty);
+      if (!valid) {
+        preview.remove();
+        return;
+      }
+      const origin = paper.project(center);
+      const onArc = degrees => {
+        // A stored bearing is clockwise from geographic north. The plan has its own rotation.
+        const rad = (degrees - geo.rotationDeg) * Math.PI / 180;
+        return paper.unproject(origin.add([64 * Math.sin(rad), -64 * Math.cos(rad)]));
+      };
+      const bearing = direction.valueAsNumber, width = angle.valueAsNumber;
+      const steps = Math.ceil(width / 8);
+      const arc = Array.from({length:steps + 1}, (_, i) => onArc(bearing - width / 2 + width * i / steps));
+      const target = onArc(bearing);
+      sector.setLatLngs([center, ...arc]);
+      axis.setLatLngs([center, target]);
+      if (!dragging) handle.setLatLng(target);
+      if (!paper.hasLayer(preview)) preview.addTo(paper);
+      sector.bringToBack();
+    }
+
+    handle.on("drag", () => {
+      const offset = paper.project(handle.getLatLng()).subtract(paper.project(center));
+      if (offset.distanceTo([0,0]) < 1) return;
+      const bearing = Math.atan2(offset.x, -offset.y) * 180 / Math.PI + geo.rotationDeg;
+      direction.value = (Math.round(bearing) + 360) % 360;
+      renderSector(true);
+    });
+    handle.on("dragend", () => renderSector());
+    paper.on("zoomend", () => renderSector());
+    for (const field of [direction, angle]) field.addEventListener("input", () => renderSector());
+
+    function drawMarkers() {
       marks.clearLayers();
+      center = null;
       for (const option of select.options) {
         const selected = option.selected;
         const placed = option.dataset.lat && option.dataset.lng;
@@ -297,22 +345,43 @@
         if (!p) continue;
         const label = document.createElement("span");
         label.textContent = option.dataset.name;
-        const marker = L.circleMarker([plan.height-p.y,p.x], {bubblingMouseEvents:false, radius:selected ? 8 : 5, color:selected ? "#a73713" : "#006876", fillOpacity:1})
+        const point = L.latLng(plan.height-p.y, p.x);
+        if (selected) center = point;
+        const marker = L.circleMarker(point, {bubblingMouseEvents:false, radius:selected ? 8 : 5, color:selected ? "#a73713" : "#006876", fillOpacity:1})
           .addTo(marks).bindTooltip(label);
-        marker.on("click", () => { select.value=option.value; pending=null; draw(); });
+        marker.on("click", () => {
+          if (option.selected) return;
+          select.value = option.value;
+          selectCamera();
+        });
       }
       form.elements.x.value = pending?.x ?? "";
       form.elements.y.value = pending?.y ?? "";
-      form.querySelector('[value="place"]').disabled = !select.value || !pending;
-      form.querySelector('[value="unplace"]').disabled = !select.value || !select.selectedOptions[0]?.hasAttribute("data-lat");
+      unplace.disabled = !select.selectedOptions[0]?.hasAttribute("data-lat");
+      renderSector();
     }
-    select.addEventListener("change", () => {pending=null; draw();});
+
+    function selectCamera() {
+      const option = select.selectedOptions[0];
+      pending = null;
+      direction.disabled = angle.disabled = !select.value;
+      direction.value = option?.dataset.direction ?? "";
+      angle.value = option?.dataset.angle ?? "";
+      drawMarkers();
+    }
+    // Omit unchanged settings so moving a marker preserves any concurrent angle edits.
+    form.addEventListener("formdata", ({formData}) => {
+      const option = select.selectedOptions[0];
+      if (direction.valueAsNumber === Number(option?.dataset.direction)) formData.delete(direction.name);
+      if (angle.valueAsNumber === Number(option?.dataset.angle)) formData.delete(angle.name);
+    });
+    select.addEventListener("change", selectCamera);
     paper.on("click", event => {
       if (!select.value) return;
       const p = paperClick(plan, event);
-      if (p) {pending=p; draw();}
+      if (p) {pending=p; drawMarkers();}
     });
-    draw();
+    selectCamera();
   }
 
   window.SesameFloorPlans = {editor, showOnMap};
