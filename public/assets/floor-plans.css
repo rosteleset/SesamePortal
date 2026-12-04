@@ -1,6 +1,9 @@
 .fp-toolbar, .fp-points, .fp-panes { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
 .fp-toolbar { margin-block: .65rem; }
 .fp-toolbar label { display: flex; align-items: center; gap: .5rem; }
+.map-panel > .fp-toolbar { padding-inline: clamp(16px, 2vw, 22px); }
+.map-panel > .fp-toolbar label { flex-wrap: wrap; max-width: 100%; }
+.map-panel > .fp-toolbar select { width: auto; max-width: 100%; }
 .fp-panes { align-items: stretch; }
 .fp-panes > div { flex: 1 1 260px; min-width: 0; }
 .fp-map { height: clamp(280px, 42vh, 480px); width: 100%; background: #e8e9e9; margin-block: .45rem; isolation: isolate; }
