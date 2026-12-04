@@ -12,7 +12,7 @@
 .fp-point-b { background: #9c3d12; }
 .fp-paper { background: #e2e4e6; }
 .fp-camera-label { white-space: nowrap; }
-.fp-count {
+.leaflet-marker-icon.fp-count {
   box-sizing: border-box;
   display: grid;
   place-items: center;
