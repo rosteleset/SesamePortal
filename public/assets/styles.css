@@ -1574,12 +1574,40 @@ tr:last-child td {
   font-size: 12px;
 }
 .camera-popup .leaflet-popup-content-wrapper {
+  isolation: isolate;
   border-radius: 16px;
   box-shadow: var(--shadow);
 }
 .camera-popup .leaflet-popup-content {
   width: 240px !important;
   margin: 10px;
+}
+.leaflet-container .camera-popup a.leaflet-popup-close-button {
+  top: 5px;
+  right: 5px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: var(--ink);
+  color: #fff;
+  font: 700 22px/1 Arial, sans-serif;
+}
+.leaflet-container .camera-popup a.leaflet-popup-close-button:hover {
+  background: #414141;
+}
+.leaflet-container .camera-popup a.leaflet-popup-close-button:focus-visible {
+  outline: 3px solid #1769aa;
+  outline-offset: 1px;
+}
+@media (pointer: coarse) {
+  .leaflet-container .camera-popup a.leaflet-popup-close-button {
+    width: 44px;
+    height: 44px;
+  }
 }
 .map-popup-card {
   display: grid;
