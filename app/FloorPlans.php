@@ -201,18 +201,24 @@ final class FloorPlans
         return [$lat, $lng];
     }
 
-    public static function place(array $plan, int $camera, mixed $x, mixed $y, string $revision): void
+    public static function place(array $plan, int $camera, mixed $x, mixed $y, string $revision, mixed $direction = null, mixed $viewAngle = null): void
     {
         if (!$plan['anchors']) {
             throw new InvalidArgumentException('calibration');
         }
-        $x = self::number($x, 0, $plan['width']);
-        $y = self::number($y, 0, $plan['height']);
-        $stmt = DB::pdo()->prepare('SELECT id FROM cameras WHERE id=?');
-        $stmt->execute([$camera]);
-        if (!$stmt->fetchColumn()) {
-            throw new InvalidArgumentException('camera');
+        $move = ($x !== null && $x !== '') || ($y !== null && $y !== '');
+        if ($move) {
+            $x = self::number($x, 0, $plan['width']);
+            $y = self::number($y, 0, $plan['height']);
         }
+        $changes = [];
+        foreach (['direction_deg' => [$direction, 0, 359], 'view_angle_deg' => [$viewAngle, 1, 180]] as $column => [$value, $min, $max]) {
+            if ($value === null) continue;
+            $value = filter_var($value, FILTER_VALIDATE_INT);
+            if ($value === false || $value < $min || $value > $max) throw new InvalidArgumentException($column);
+            $changes[$column] = $value;
+        }
+        if (!$move && !$changes) throw new InvalidArgumentException('point');
         $upsert = DB::driver() === 'mysql'
             ? 'ON DUPLICATE KEY UPDATE plan_id=VALUES(plan_id)'
             : 'ON CONFLICT(camera_id) DO UPDATE SET plan_id=excluded.plan_id';
@@ -226,9 +232,22 @@ final class FloorPlans
             if (!$anchors) throw new InvalidArgumentException('calibration');
             $points = json_decode($anchors, true, 8, JSON_THROW_ON_ERROR);
             if (!hash_equals(self::revision($points), $revision)) throw new InvalidArgumentException('revision');
-            [$lat, $lng] = self::geographicPoint($points, $x, $y);
-            $pdo->prepare('INSERT INTO floor_plan_cameras(camera_id,plan_id) VALUES(?,?) ' . $upsert)->execute([$camera, $plan['id']]);
-            $pdo->prepare('UPDATE cameras SET latitude=?,longitude=? WHERE id=?')->execute([$lat, $lng, $camera]);
+            $stmt = $pdo->prepare('SELECT latitude,longitude FROM cameras WHERE id=?' . $lock);
+            $stmt->execute([$camera]);
+            $row = $stmt->fetch();
+            if (!$row) throw new InvalidArgumentException('camera');
+            if ($move) {
+                [$changes['latitude'], $changes['longitude']] = self::geographicPoint($points, $x, $y);
+                $pdo->prepare('INSERT INTO floor_plan_cameras(camera_id,plan_id) VALUES(?,?) ' . $upsert)->execute([$camera, $plan['id']]);
+            } else {
+                $stmt = $pdo->prepare('SELECT plan_id FROM floor_plan_cameras WHERE camera_id=?' . $lock);
+                $stmt->execute([$camera]);
+                if ($stmt->fetchColumn() !== $plan['id'] || $row['latitude'] === null || $row['longitude'] === null) {
+                    throw new InvalidArgumentException('point');
+                }
+            }
+            $set = implode('=?, ', array_keys($changes)) . '=?';
+            $pdo->prepare('UPDATE cameras SET ' . $set . ' WHERE id=?')->execute([...array_values($changes), $camera]);
             $pdo->commit();
         } catch (\Throwable $error) {
             $pdo->rollBack();
