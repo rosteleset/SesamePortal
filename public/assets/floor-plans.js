@@ -153,9 +153,9 @@
       if (!geo) return [];
       const bounds = geo.bounds;
       const size = map.project(bounds.getNorthEast(), 20).subtract(map.project(bounds.getSouthWest(), 20));
-      // Wait until the plan spans at least 320 screen pixels before expanding its cameras.
-      const detailZoom = Math.min(map.getMaxZoom(), 20 + Math.ceil(Math.log2(320 / Math.max(size.x, -size.y))));
       const count = counts.get(plan.id) || 0;
+      const detailWidth = Math.min(480, Math.max(200, 60 * Math.sqrt(count)));
+      const detailZoom = Math.min(map.getMaxZoom(), 20 + Math.ceil(Math.log2(detailWidth / Math.max(size.x, -size.y))));
       const overview = count > 1 ? L.marker(bounds.getCenter(), {
         title: plan.name + " · " + count,
         icon: L.divIcon({className:"fp-count fp-overview", html:String(count), iconSize:[32,32], iconAnchor:[16,16]})
