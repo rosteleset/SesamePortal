@@ -9,6 +9,7 @@ final class App
     use VideoWallPages;
     use PortalApi;
     use MapPages;
+    use FloorPlanPages;
     use DashboardApi;
     use UsersApi;
     use GroupsApi;
@@ -75,6 +76,8 @@ final class App
             '/admin/cameras/import' => self::cameraImport(),
             '/admin/audit' => self::audit(),
             '/admin/settings' => self::settings(),
+            '/admin/floor-plans' => self::floorPlanSettings(),
+            '/viewer/map/plan-image' => self::floorPlanImage(),
             '/viewer/map' => self::viewer('map'),
             '/viewer/map/google-session' => self::googleMapSession(),
             '/viewer/map/google-attribution' => self::googleMapAttribution(),

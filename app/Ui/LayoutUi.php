@@ -16,6 +16,8 @@ trait LayoutUi
         echo '<meta name="theme-color" content="#121212"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="SesamePortal">';
         echo '<script defer src="' . Util::h(self::assetUrl('/assets/pwa.js')) . '"></script>';
         echo '<link rel="stylesheet" href="' . Util::h(self::assetUrl('/assets/styles.css')) . '">';
+        $floorPlanPage = in_array(Util::path(), ['/viewer/map', '/admin/floor-plans'], true);
+        if ($floorPlanPage) echo '<link rel="stylesheet" href="' . Util::h(self::assetUrl('/assets/floor-plans.css')) . '">';
         if (str_starts_with(Util::path(), '/video-walls')) {
             echo '<link rel="stylesheet" href="' . Util::h(self::assetUrl('/assets/video-walls.css')) . '">';
         }
@@ -67,7 +69,9 @@ trait LayoutUi
             self::pwaInstallDialog();
         }
         echo '<script>window.SESAME_I18N = ' . json_encode(I18n::js(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . '; window.SESAME_CSRF = ' . json_encode(Csrf::token(), JSON_UNESCAPED_SLASHES) . ';</script>';
-        echo '<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script><script src="' . Util::h(self::assetUrl('/assets/app.js')) . '"></script>';
+        echo '<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>';
+        if ($floorPlanPage) echo '<script src="' . Util::h(self::assetUrl('/assets/floor-plans.js')) . '"></script>';
+        echo '<script src="' . Util::h(self::assetUrl('/assets/app.js')) . '"></script>';
         if (str_starts_with(Util::path(), '/video-walls')) {
             echo '<script src="' . Util::h(self::assetUrl('/assets/video-wall-playback.js')) . '"></script>';
             echo '<script src="' . Util::h(self::assetUrl('/assets/video-walls.js')) . '"></script>';

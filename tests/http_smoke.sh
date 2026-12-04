@@ -3,6 +3,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 php "$ROOT/tests/module_bootstrap.php"
+php "$ROOT/tests/floor_plans.php"
 php "$ROOT/tests/auth_backend.php"
 php "$ROOT/tests/portal_sessions.php"
 python3 "$ROOT/tests/call_login.py"
@@ -394,10 +395,10 @@ settings_zoom_invalid="$(
   curl -fsS -b "$COOKIE_JAR" -c "$COOKIE_JAR" \
     -d "csrf=$settings_csrf" -d "action=save_map_settings" -d "map_provider=osm" \
     -d "map_default_latitude=43.1234567" -d "map_default_longitude=41.7654321" \
-    -d "map_default_zoom=20" \
+    -d "map_default_zoom=25" \
     "http://127.0.0.1:$PORT/admin/settings?lang=ru"
 )"
-grep -F -q "Укажите масштаб от 0 до 19." <<<"$settings_zoom_invalid"
+grep -F -q "Укажите масштаб от 0 до 24." <<<"$settings_zoom_invalid"
 settings_after_zoom_invalid="$(curl -fsS -b "$COOKIE_JAR" "http://127.0.0.1:$PORT/admin/settings?lang=ru")"
 grep -F -q 'value="12"' <<<"$settings_after_zoom_invalid"
 settings_yandex_missing_key="$(

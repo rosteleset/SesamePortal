@@ -234,6 +234,9 @@ trait CamerasPages
             $lat = $form['latitude'] ?? '';
             $lng = $form['longitude'] ?? '';
             echo '<details class="camera-location-options" data-camera-location-options><summary>' . self::t('cameras.locationOptions', 'Расположение камеры') . '</summary>';
+            if ($edit && ($floor = FloorPlans::forCamera((int)$edit['id']))) {
+                echo '<p>' . self::fpText('План помещения', 'Floor plan') . ' · <a href="/admin/floor-plans?id=' . Util::h($floor['id']) . '&amp;camera=' . (int)$edit['id'] . '#fp-placement">' . Util::h($floor['name']) . '</a></p>';
+            }
             echo '<div class="form-row"><label>' . self::t('geo.latitude', 'Широта') . '<input id="camera-latitude" name="latitude" value="' . Util::h($lat) . '"></label><label>' . self::t('geo.longitude', 'Долгота') . '<input id="camera-longitude" name="longitude" value="' . Util::h($lng) . '"></label></div>';
             echo '<div class="camera-position-field"><div class="camera-position-head"><strong>' . self::t('cameras.position', 'Положение на карте') . '</strong><button type="button" class="camera-map-clear">' . self::t('cameras.clearPosition', 'Очистить точку') . '</button></div>';
             self::renderMapProviderConfig();

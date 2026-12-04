@@ -1,0 +1,152 @@
+<?php
+
+declare(strict_types=1);
+
+namespace SesamePortal;
+
+use InvalidArgumentException;
+
+trait FloorPlanPages
+{
+    private static function fpText(string $ru, string $en): string
+    {
+        return I18n::locale() === 'ru' ? $ru : $en;
+    }
+
+    private static function floorPlanData(array $plans): void
+    {
+        echo '<script id="fp-data" type="application/json">' . json_encode($plans, JSON_HEX_TAG | JSON_THROW_ON_ERROR) . '</script>';
+    }
+
+    private static function floorPlanImage(): void
+    {
+        $user = Auth::requireLogin();
+        $id = (string)($_GET['id'] ?? '');
+        if (!Repo::floorPlanAllowed($user, $id)) {
+            http_response_code(404);
+            return;
+        }
+        $etag = '"' . $id . '"';
+        $cached = ($_SERVER['HTTP_IF_NONE_MATCH'] ?? '') === $etag;
+        $stmt = DB::pdo()->prepare($cached ? 'SELECT mime FROM floor_plans WHERE id=?' : 'SELECT mime,image_data FROM floor_plans WHERE id=?');
+        $stmt->execute([$id]);
+        $row = $stmt->fetch();
+        if (!$row) {
+            http_response_code(404);
+            return;
+        }
+        header('Content-Type: ' . $row['mime']);
+        header('Cache-Control: private, no-cache');
+        header('ETag: ' . $etag);
+        header('X-Content-Type-Options: nosniff');
+        session_write_close();
+        if ($cached) {
+            http_response_code(304);
+            return;
+        }
+        echo base64_decode($row['image_data']);
+    }
+
+    private static function floorPlanSettings(): void
+    {
+        Auth::requireAdmin();
+        $id = (string)($_GET['id'] ?? '');
+        $plan = $id !== '' ? FloorPlans::find($id) : null;
+        if ($id !== '' && !$plan) {
+            http_response_code(404);
+            return;
+        }
+        $error = '';
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            try {
+                $action = $_POST['action'] ?? '';
+                if ($action === 'upload') {
+                    $id = FloorPlans::upload(FloorPlans::name($_POST['name'] ?? ''), FloorPlans::zoom($_POST['min_zoom'] ?? null), $_FILES['image'] ?? []);
+                } elseif (!$plan) {
+                    throw new InvalidArgumentException('plan');
+                } elseif ($action === 'calibrate') {
+                    FloorPlans::calibrate($plan, $_POST);
+                } elseif ($action === 'place') {
+                    FloorPlans::place($plan, (int)($_POST['camera'] ?? 0), $_POST['x'] ?? null, $_POST['y'] ?? null, (string)($_POST['revision'] ?? ''));
+                } elseif ($action === 'unplace') {
+                    DB::pdo()->prepare('DELETE FROM floor_plan_cameras WHERE plan_id=? AND camera_id=?')->execute([$id, (int)($_POST['camera'] ?? 0)]);
+                } elseif ($action === 'delete' && ($_POST['confirmed'] ?? '') === '1') {
+                    DB::pdo()->prepare('DELETE FROM floor_plans WHERE id=?')->execute([$id]);
+                    $id = '';
+                } else {
+                    throw new InvalidArgumentException('plan');
+                }
+                Util::redirect('/admin/floor-plans' . ($id === '' ? '' : '?id=' . rawurlencode($id)) . ($action === 'place' || $action === 'unplace' ? '#fp-placement' : ''));
+            } catch (InvalidArgumentException $e) {
+                http_response_code(422);
+                $error = match ($e->getMessage()) {
+                    'image' => self::fpText('Выберите PNG или JPEG до 4 МБ и 40 мегапикселей.', 'Choose a PNG or JPEG up to 4 MB and 40 megapixels.'),
+                    'revision' => self::fpText('Привязка изменилась. Укажите точку ещё раз.', 'Alignment has changed. Select the position again.'),
+                    'zoom' => self::fpText('Масштаб должен быть от 0 до 24.', 'Choose a zoom level from 0 to 24.'),
+                    'name' => self::fpText('Введите название до 160 символов.', 'Enter a name of up to 160 characters.'),
+                    'separation' => self::fpText('Выберите две разные точки на плане и на карте.', 'Choose two distinct points on both the plan and the map.'),
+                    default => self::fpText('Проверьте выбранную камеру и координаты точек.', 'Check the selected camera and point coordinates.'),
+                };
+            }
+        }
+        self::layout(self::fpText('Планы помещений', 'Floor plans'), function () use ($plan, $error) {
+            self::notice($error, 'danger');
+            echo '<div class="fp-toolbar"><a href="/viewer/map">' . self::fpText('Карта камер', 'Camera map') . '</a>';
+            foreach (FloorPlans::all() as $item) {
+                echo '<a class="btn" href="/admin/floor-plans?id=' . Util::h($item['id']) . '">' . Util::h($item['name']) . '</a>';
+            }
+            if ($plan) echo '<a href="/admin/floor-plans">' . self::fpText('Добавить план', 'Add plan') . '</a>';
+            echo '</div>';
+            if (!$plan) {
+                echo '<section class="panel"><h2>' . self::fpText('Загрузить план', 'Upload floor plan') . '</h2><form method="post" class="form" enctype="multipart/form-data">'
+                    . Csrf::field() . '<input type="hidden" name="action" value="upload">';
+                self::floorPlanFields('', 18);
+                echo '<label>PNG / JPEG<input type="file" name="image" required accept="image/png,image/jpeg"></label><button class="btn primary">' . self::fpText('Загрузить', 'Upload') . '</button></form></section>';
+                return;
+            }
+            self::renderMapProviderConfig();
+            self::floorPlanData([$plan]);
+            echo '<section class="panel"><h2>' . self::fpText('Привязка плана', 'Align floor plan') . '</h2><form method="post" id="fp-calibrate" class="form">'
+                . Csrf::field() . '<input type="hidden" name="action" value="calibrate">';
+            self::floorPlanFields($plan['name'], $plan['min_zoom']);
+            echo '<p>' . self::fpText('Выберите A, отметьте угол на плане и тот же угол на карте или введите широту и долготу. Повторите для B. При изменении привязки координаты камер сохраняются.', 'Select A and mark the same corner on the plan and the map, or enter its latitude and longitude. Repeat for B. Realigning the plan preserves camera coordinates.') . '</p>';
+            echo '<div class="fp-points">';
+            foreach (['a','b'] as $i => $key) {
+                $p = $plan['anchors'][$i] ?? [];
+                echo '<fieldset><legend><label><input type="radio" name="point" value="' . $key . '"' . ($i === 0 ? ' checked' : '') . '> ' . self::fpText('Точка ', 'Point ') . strtoupper($key) . '</label></legend>';
+                foreach (['x','y'] as $axis) {
+                    echo '<input type="hidden" name="' . $key . '_' . $axis . '" value="' . Util::h((string)($p[$axis] ?? '')) . '">';
+                }
+                foreach (['lat' => self::fpText('Широта', 'Latitude'), 'lng' => self::fpText('Долгота', 'Longitude')] as $axis => $label) {
+                    $limit = $axis === 'lat' ? '85.051128' : '180';
+                    echo '<label>' . $label . '<input type="number" step="any" min="-' . $limit . '" max="' . $limit . '" required name="' . $key . '_' . $axis . '" value="' . Util::h((string)($p[$axis] ?? '')) . '"></label>';
+                }
+                echo '</fieldset>';
+            }
+            echo '</div><div class="fp-panes"><div><strong>' . self::fpText('План', 'Floor plan') . '</strong><div id="fp-paper" class="fp-map"></div></div><div><strong>' . self::fpText('Карта и совмещение', 'Map and alignment') . '</strong><div id="fp-geo" class="fp-map"></div></div></div><button class="btn primary">' . self::fpText('Сохранить привязку', 'Save alignment') . '</button></form></section>';
+            if ($plan['anchors']) self::floorPlanPlacement($plan);
+            echo '<details class="panel"><summary>' . self::fpText('Удалить план', 'Delete plan') . '</summary><form method="post" class="form">' . Csrf::field()
+                . '<input type="hidden" name="action" value="delete"><label class="check"><input type="checkbox" name="confirmed" value="1" required> '
+                . self::fpText('Удалить этот план и отметки камер на нём', 'Delete this plan and its camera placements') . '</label><button class="btn danger">' . self::fpText('Удалить', 'Delete') . '</button></form></details>';
+        });
+    }
+
+    private static function floorPlanFields(string $name, int $zoom): void
+    {
+        echo '<div class="form-row"><label>' . self::fpText('Название плана', 'Plan name') . '<input name="name" maxlength="160" required value="' . Util::h($name) . '"></label><label>' . self::fpText('Показывать с масштаба', 'Show from zoom level') . '<input type="number" name="min_zoom" min="0" max="24" required value="' . $zoom . '"></label></div>';
+    }
+
+    private static function floorPlanPlacement(array $plan): void
+    {
+        $rows = DB::pdo()->query('SELECT c.id,c.name,fp.plan_id,c.latitude,c.longitude,p.name AS plan_name FROM cameras c LEFT JOIN floor_plan_cameras fp ON fp.camera_id=c.id LEFT JOIN floor_plans p ON p.id=fp.plan_id ORDER BY c.name,c.id')->fetchAll();
+        echo '<section class="panel" id="fp-placement"><h2>' . self::fpText('Камеры на плане', 'Cameras on plan') . '</h2><form method="post" id="fp-place" class="form">' . Csrf::field()
+            . '<input type="hidden" name="revision" value="' . FloorPlans::revision($plan['anchors']) . '">'
+            . '<label>' . self::fpText('Камера', 'Camera') . '<select name="camera" required><option value="">' . self::fpText('Выберите камеру', 'Select a camera') . '</option>';
+        foreach ($rows as $row) {
+            $here = $row['plan_id'] === $plan['id'];
+            echo '<option value="' . (int)$row['id'] . '"' . ((int)($_GET['camera'] ?? 0) === (int)$row['id'] ? ' selected' : '') . ($here ? ' data-lat="' . Util::h($row['latitude'] ?? '') . '" data-lng="' . Util::h($row['longitude'] ?? '') . '"' : '')
+                . ' data-name="' . Util::h($row['name']) . '">' . Util::h($row['name'] . ($row['plan_name'] ? ' · ' . $row['plan_name'] : '')) . '</option>';
+        }
+        echo '</select></label><p>' . self::fpText('Выберите камеру и укажите её положение на плане. Сохранение переносит камеру с прежнего плана.', 'Select a camera and click its position. Saving moves it from any previous plan.') . '</p><input type="hidden" name="x"><input type="hidden" name="y"><div id="fp-camera-map" class="fp-map"></div><div class="fp-toolbar"><button class="btn primary" name="action" value="place" disabled>' . self::fpText('Сохранить положение', 'Save position') . '</button><button class="btn" name="action" value="unplace" disabled>' . self::fpText('Снять с плана', 'Remove from plan') . '</button></div></form></section>';
+    }
+}

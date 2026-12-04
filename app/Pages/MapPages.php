@@ -84,7 +84,24 @@ trait MapPages
 
     private static function map(array $cameras, array $favorites): void
     {
-        echo '<section class="panel map-panel"><div id="map" class="map"></div></section>';
+        $admin = Auth::user()['role'] === 'admin';
+        $visible = array_flip(array_filter(array_column($cameras, 'plan_id')));
+        $plans = array_values(array_filter(FloorPlans::all(), static fn ($p) => $p['anchors'] && ($admin || isset($visible[$p['id']]))));
+        echo '<section class="panel map-panel">';
+        if ($plans || $admin) {
+            echo '<div class="fp-toolbar">';
+            if ($plans) {
+                echo '<label>' . self::fpText('План помещения', 'Floor plan') . ' <select id="fp-focus"><option value="">' . self::fpText('По области карты', 'By map area') . '</option>';
+                foreach ($plans as $plan) {
+                    echo '<option value="' . Util::h($plan['id']) . '">' . Util::h($plan['name']) . '</option>';
+                }
+                echo '</select></label>';
+            }
+            if ($admin) echo '<a href="/admin/floor-plans">' . self::fpText('Настроить планы', 'Manage floor plans') . '</a>';
+            echo '</div>';
+        }
+        echo '<div id="map" class="map"></div></section>';
+        self::floorPlanData($plans);
         self::renderMapProviderConfig();
         $payload = [];
         $streamUnavailableByServer = self::mapStreamUnavailableByServer($cameras);
@@ -97,6 +114,7 @@ trait MapPages
                 'name' => $camera['name'],
                 'lat' => (float)$camera['latitude'],
                 'lng' => (float)$camera['longitude'],
+                'planId' => $camera['plan_id'],
                 'direction' => (int)$camera['direction_deg'],
                 'viewAngle' => (int)$camera['view_angle_deg'],
                 'favorite' => isset($favorites[(int)$camera['id']]),
@@ -106,7 +124,7 @@ trait MapPages
                 'server' => $camera['server_name'] ?? self::t('common.noServer', 'Без сервера'),
             ];
         }
-        echo '<script>window.SESAME_CAMERAS = ' . json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . ';</script>';
+        echo '<script>window.SESAME_CAMERAS = ' . json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) . ';</script>';
     }
 
     private static function renderMapProviderConfig(): void

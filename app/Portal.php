@@ -5,6 +5,8 @@ declare(strict_types=1);
 // Shared bootstrap for web requests, CLI commands, and tests.
 require_once __DIR__ . '/PortalI18nCatalog.php';
 require_once __DIR__ . '/VideoWalls.php';
+require_once __DIR__ . '/FloorPlans.php';
+require_once __DIR__ . '/Pages/FloorPlanPages.php';
 require_once __DIR__ . '/VideoWallPages.php';
 require_once __DIR__ . '/VideoWallTranslations.php';
 require_once __DIR__ . '/Config.php';

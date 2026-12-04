@@ -107,6 +107,7 @@ final class Repo
     public static function accessibleMapCameras(array $user, string $filter = 'all', string $query = ''): array
     {
         [$join, $where, $params] = self::accessibleCameraScope($user, $filter, $query);
+        $join .= ' LEFT JOIN floor_plan_cameras fp ON fp.camera_id=c.id';
         $where[] = 'c.latitude IS NOT NULL';
         $where[] = 'c.longitude IS NOT NULL';
 
@@ -116,6 +117,7 @@ final class Repo
                     c.dvr_stream_name,
                     c.latitude,
                     c.longitude,
+                    fp.plan_id,
                     c.direction_deg,
                     c.view_angle_deg,
                     c.server_id,
@@ -141,6 +143,19 @@ final class Repo
         $stmt = DB::pdo()->prepare('SELECT DISTINCT c.*, s.name AS server_name, s.base_url AS server_url FROM cameras c ' . $join . ' WHERE ' . implode(' AND ', $where));
         $stmt->execute([...$params, ...$ids]);
         return $stmt->fetchAll();
+    }
+
+    public static function floorPlanAllowed(array $user, string $planId): bool
+    {
+        if ($user['role'] === 'admin') {
+            return true;
+        }
+        [$join, $where, $params] = self::accessibleCameraScope($user, 'all');
+        $where[] = 'fp.plan_id=?';
+        $where[] = 'c.latitude IS NOT NULL AND c.longitude IS NOT NULL';
+        $stmt = DB::pdo()->prepare('SELECT 1 FROM cameras c ' . $join . ' JOIN floor_plan_cameras fp ON fp.camera_id=c.id WHERE ' . implode(' AND ', $where) . ' LIMIT 1');
+        $stmt->execute([...$params, $planId]);
+        return (bool)$stmt->fetchColumn();
     }
 
     public static function accessibleCamerasPage(array $user, string $filter, string $query, int $page, int $pageSize): array
