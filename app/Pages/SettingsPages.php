@@ -169,7 +169,8 @@ trait SettingsPages
         echo '<label>' . self::t('call.token', 'Токен ISDN') . '<input type="password" name="isdn_token" autocomplete="new-password" placeholder="'
             . ($s['token'] === '' ? '' : Util::h(self::t('settings.mapApiKeyPlaceholder', 'Оставьте пустым, чтобы сохранить текущий ключ'))) . '"></label>';
         echo '<label>' . self::t('call.destination', 'Номер для звонка') . '<input type="tel" name="isdn_number" value="' . Util::h($s['number']) . '"></label>';
-        echo '<button class="primary">' . self::t('action.save', 'Сохранить') . '</button></form></section>';
+        echo '<div class="form-actions"><button class="primary" type="submit">'
+            . self::t('action.save', 'Сохранить') . '</button></div></form></section>';
     }
 
     private static function personalSettings(): void
