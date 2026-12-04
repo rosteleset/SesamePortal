@@ -231,7 +231,7 @@ test "$crypto_check" = "crypto ok"
 
 php -S "127.0.0.1:$DVR_PORT" "$ROOT/tests/fake_dvr_router.php" >"$DVR_SERVER_LOG" 2>&1 &
 DVR_SERVER_PID="$!"
-php -S "127.0.0.1:$PORT" -t "$ROOT/public" >"$SERVER_LOG" 2>&1 &
+php -d upload_max_filesize=24M -d post_max_size=25M -S "127.0.0.1:$PORT" -t "$ROOT/public" >"$SERVER_LOG" 2>&1 &
 SERVER_PID="$!"
 sleep 0.4
 
@@ -303,6 +303,26 @@ printf "%s" "$dashboard_page" | grep -q 'datetime="'
 ! printf "%s" "$dashboard_page" | grep -q ">Array<"
 dashboard_csrf="$(printf "%s" "$dashboard_page" | sed -n 's/.*name="csrf" value="\([^"]*\)".*/\1/p' | head -n 1)"
 test -n "$dashboard_csrf"
+python3 - "$STATE_DIR/plan.png" <<'PY'
+import struct, sys, zlib
+from pathlib import Path
+
+def chunk(kind, data):
+    return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data))
+
+# A valid one-bit PNG above both original upload limits.
+width, height = 8192, 6144
+header = struct.pack('>IIBBBBB', width, height, 1, 0, 0, 0, 0)
+rows = bytes((width // 8 + 1) * height)
+Path(sys.argv[1]).write_bytes(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', header) +
+                              chunk(b'IDAT', zlib.compress(rows, 0)) + chunk(b'IEND', b''))
+PY
+plan_url="$(curl -fsS -o /dev/null -w '%{redirect_url}' -b "$COOKIE_JAR" \
+  -F "csrf=$dashboard_csrf" -F action=upload -F name=Floor -F min_zoom=18 -F "image=@$STATE_DIR/plan.png" \
+  "http://127.0.0.1:$PORT/admin/floor-plans")"
+plan_id="${plan_url##*id=}"
+[[ "$plan_id" =~ ^[0-9a-f]{24}$ ]]
+curl -fsS -b "$COOKIE_JAR" "http://127.0.0.1:$PORT/viewer/map/plan-image?id=$plan_id" | cmp "$STATE_DIR/plan.png" -
 missing_csrf_refresh_status="$(
   curl -sS -o /dev/null -w '%{http_code}' -b "$COOKIE_JAR" -c "$COOKIE_JAR" \
     -d "action=refresh_server" -d "id=2" \

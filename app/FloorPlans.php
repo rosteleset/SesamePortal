@@ -8,6 +8,10 @@ use InvalidArgumentException;
 
 final class FloorPlans
 {
+    public const MAX_MIB = 24;
+    public const MAX_MEGAPIXELS = 200;
+    // Each encoded part fits in a single database packet, including on MySQL.
+    private const PART_BYTES = 384 * 1024;
     private const COLUMNS = 'id, name, width, height, min_zoom, anchors';
 
     public static function migrate(): void
@@ -17,6 +21,11 @@ final class FloorPlans
             id CHAR(24) PRIMARY KEY, name VARCHAR(160) NOT NULL,
             width INTEGER NOT NULL, height INTEGER NOT NULL, min_zoom INTEGER NOT NULL,
             anchors TEXT NULL, mime VARCHAR(16) NOT NULL, image_data {$text} NOT NULL
+        )");
+        DB::pdo()->exec("CREATE TABLE IF NOT EXISTS floor_plan_image_parts (
+            plan_id CHAR(24) NOT NULL, part_no INTEGER NOT NULL, image_data {$text} NOT NULL,
+            PRIMARY KEY (plan_id, part_no),
+            FOREIGN KEY (plan_id) REFERENCES floor_plans(id) ON DELETE CASCADE
         )");
         DB::pdo()->exec('CREATE TABLE IF NOT EXISTS floor_plan_cameras (
             camera_id BIGINT PRIMARY KEY,
@@ -81,21 +90,42 @@ final class FloorPlans
     public static function upload(string $name, int $zoom, array $file): string
     {
         $tmp = $file['tmp_name'] ?? '';
-        if (($file['error'] ?? null) !== UPLOAD_ERR_OK || !is_uploaded_file($tmp) || filesize($tmp) > 4 * 1024 * 1024) {
+        if (($file['error'] ?? null) !== UPLOAD_ERR_OK || !is_uploaded_file($tmp) || filesize($tmp) > self::MAX_MIB * 1024 * 1024) {
             throw new InvalidArgumentException('image');
         }
         $info = @getimagesize($tmp);
         if (!$info || !in_array($info[2], [IMAGETYPE_JPEG, IMAGETYPE_PNG], true) ||
-            $info[0] < 2 || $info[1] < 2 || $info[0] * $info[1] > 40000000) {
+            $info[0] < 2 || $info[1] < 2 || $info[0] * $info[1] > self::MAX_MEGAPIXELS * 1000000) {
             throw new InvalidArgumentException('image');
         }
         $id = bin2hex(random_bytes(12));
-        $bytes = file_get_contents($tmp);
-        if ($bytes === false) {
+        $source = fopen($tmp, 'rb');
+        if ($source === false) {
             throw new InvalidArgumentException('image');
         }
-        DB::pdo()->prepare('INSERT INTO floor_plans(id,name,width,height,min_zoom,mime,image_data) VALUES(?,?,?,?,?,?,?)')
-            ->execute([$id, $name, $info[0], $info[1], $zoom, $info['mime'], base64_encode($bytes)]);
+        $pdo = DB::pdo();
+        $pdo->beginTransaction();
+        try {
+            $pdo->prepare('INSERT INTO floor_plans(id,name,width,height,min_zoom,mime,image_data) VALUES(?,?,?,?,?,?,?)')
+                ->execute([$id, $name, $info[0], $info[1], $zoom, $info['mime'], '']);
+            $insert = $pdo->prepare('INSERT INTO floor_plan_image_parts(plan_id,part_no,image_data) VALUES(?,?,?)');
+            $part = 0;
+            while (!feof($source)) {
+                $bytes = fread($source, self::PART_BYTES);
+                if ($bytes === false || ($bytes === '' && !feof($source))) {
+                    throw new InvalidArgumentException('image');
+                }
+                if ($bytes !== '') {
+                    $insert->execute([$id, $part++, base64_encode($bytes)]);
+                }
+            }
+            $pdo->commit();
+        } catch (\Throwable $error) {
+            $pdo->rollBack();
+            throw $error;
+        } finally {
+            fclose($source);
+        }
         return $id;
     }
 

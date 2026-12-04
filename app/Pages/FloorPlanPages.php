@@ -28,7 +28,11 @@ trait FloorPlanPages
         }
         $etag = '"' . $id . '"';
         $cached = ($_SERVER['HTTP_IF_NONE_MATCH'] ?? '') === $etag;
-        $stmt = DB::pdo()->prepare($cached ? 'SELECT mime FROM floor_plans WHERE id=?' : 'SELECT mime,image_data FROM floor_plans WHERE id=?');
+        // Earlier plans have one inline image. New uploads use ordered parts.
+        $stmt = DB::pdo()->prepare($cached ? 'SELECT mime FROM floor_plans WHERE id=?' :
+            'SELECT p.mime, COALESCE(i.image_data, p.image_data) AS image_data
+             FROM floor_plans p LEFT JOIN floor_plan_image_parts i ON i.plan_id=p.id
+             WHERE p.id=? ORDER BY i.part_no');
         $stmt->execute([$id]);
         $row = $stmt->fetch();
         if (!$row) {
@@ -44,7 +48,9 @@ trait FloorPlanPages
             http_response_code(304);
             return;
         }
-        echo base64_decode($row['image_data']);
+        do {
+            echo base64_decode($row['image_data']);
+        } while ($row = $stmt->fetch());
     }
 
     private static function floorPlanSettings(): void
@@ -56,6 +62,7 @@ trait FloorPlanPages
             http_response_code(404);
             return;
         }
+        $limits = sprintf(self::fpText('PNG или JPEG до %d МиБ и %d Мп', 'PNG or JPEG up to %d MiB and %d MP'), FloorPlans::MAX_MIB, FloorPlans::MAX_MEGAPIXELS);
         $error = '';
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             try {
@@ -80,7 +87,7 @@ trait FloorPlanPages
             } catch (InvalidArgumentException $e) {
                 http_response_code(422);
                 $error = match ($e->getMessage()) {
-                    'image' => self::fpText('Выберите PNG или JPEG до 4 МБ и 40 мегапикселей.', 'Choose a PNG or JPEG up to 4 MB and 40 megapixels.'),
+                    'image' => $limits,
                     'revision' => self::fpText('Привязка изменилась. Укажите точку ещё раз.', 'Alignment has changed. Select the position again.'),
                     'zoom' => self::fpText('Масштаб должен быть от 0 до 24.', 'Choose a zoom level from 0 to 24.'),
                     'name' => self::fpText('Введите название до 160 символов.', 'Enter a name of up to 160 characters.'),
@@ -89,7 +96,7 @@ trait FloorPlanPages
                 };
             }
         }
-        self::layout(self::fpText('Планы помещений', 'Floor plans'), function () use ($plan, $error) {
+        self::layout(self::fpText('Планы помещений', 'Floor plans'), function () use ($plan, $error, $limits) {
             self::notice($error, 'danger');
             echo '<div class="fp-toolbar"><a href="/viewer/map">' . self::fpText('Карта камер', 'Camera map') . '</a>';
             foreach (FloorPlans::all() as $item) {
@@ -101,7 +108,8 @@ trait FloorPlanPages
                 echo '<section class="panel"><h2>' . self::fpText('Загрузить план', 'Upload floor plan') . '</h2><form method="post" class="form" enctype="multipart/form-data">'
                     . Csrf::field() . '<input type="hidden" name="action" value="upload">';
                 self::floorPlanFields('', 18);
-                echo '<label>PNG / JPEG<input type="file" name="image" required accept="image/png,image/jpeg"></label><button class="btn primary">' . self::fpText('Загрузить', 'Upload') . '</button></form></section>';
+                echo '<label>' . Util::h($limits) . '<input type="file" name="image" required accept="image/png,image/jpeg" data-max-bytes="'
+                    . (FloorPlans::MAX_MIB * 1024 * 1024) . '" data-limit-message="' . Util::h($limits) . '"></label><button class="btn primary">' . self::fpText('Загрузить', 'Upload') . '</button></form></section>';
                 return;
             }
             self::renderMapProviderConfig();
