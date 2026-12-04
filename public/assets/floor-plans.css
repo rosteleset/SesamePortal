@@ -37,8 +37,7 @@
   background: transparent;
   box-shadow: 0 0 0 2px white, 0 1px 5px #0007, inset 0 0 0 1px white;
 }
-.fp-camera .camera-view-cone { display: none; }
-.fp-camera.fp-selected .camera-view-cone {
+.fp-camera .camera-view-cone {
   display: block;
   background: linear-gradient(0deg, #16656a73, #16656a26);
   filter: none;
