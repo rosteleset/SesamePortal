@@ -36,36 +36,100 @@
     const container = document.getElementById("map");
     const map = L.map(container, { zoomControl: true, maxZoom: 24 });
     setPlainLeafletAttribution(map);
+    const params = new URLSearchParams(location.search);
+    const view = readMapView(params.get("view"));
+    const planSelect = document.getElementById("fp-focus");
+    if (view && planSelect) {
+      planSelect.value = params.get("plan") || "";
+      if (planSelect.selectedIndex < 0) planSelect.value = "";
+    }
     const center = configuredMapCenter();
-    map.setView([center.lat, center.lng], configuredMapZoom());
+    map.setView(view ? [view.lat, view.lng] : [center.lat, center.lng], view?.zoom ?? configuredMapZoom());
     void addBaseMapLayer(map, container);
 
     const markerLayer = cameraMarkerLayer();
     const planLayer = cameraMarkerLayer(true);
     const planMarkers = [];
+    let selected = null;
+    let restore = null;
     visibleCameras.forEach((camera) => {
       const onPlan = Boolean(camera.planId);
+      const group = onPlan ? planLayer : markerLayer;
       const marker = L.marker([camera.lat, camera.lng], {
         icon: cameraIcon(camera.direction, camera.viewAngle, onPlan ? 36 : 42, onPlan),
         title: camera.name, alt: camera.name
       });
       marker.bindPopup(cameraPopupHtml(camera), { className: "camera-popup", maxWidth: 280 });
-      if (onPlan) {
-        marker.on("popupopen", () => marker.getElement()?.classList.add("fp-selected"));
-        marker.on("popupclose", () => marker.getElement()?.classList.remove("fp-selected"));
-        planMarkers.push({id: camera.planId, marker});
-        planLayer.addLayer(marker);
-      } else {
-        markerLayer.addLayer(marker);
-      }
+      marker.on("popupopen", ({popup}) => {
+        selected = {camera, popup};
+        if (onPlan) marker.getElement()?.classList.add("fp-selected");
+        rememberView();
+        initPreviewRefresh(popup.getElement());
+      });
+      marker.on("popupclose", ({popup}) => {
+        if (selected?.popup === popup) selected = null;
+        if (onPlan) marker.getElement()?.classList.remove("fp-selected");
+        rememberView();
+        disposePreviewRefresh(popup.getElement());
+      });
+      if (onPlan) planMarkers.push({id: camera.planId, marker});
+      group.addLayer(marker);
+      if (view && String(camera.id) === params.get("camera")) restore = {marker, group};
     });
     markerLayer.addTo(map);
     if (planMarkers.length) planLayer.addTo(map);
 
-    fitMapToCameras(map, visibleCameras);
+    if (!view) fitMapToCameras(map, visibleCameras);
     floorPlans?.showOnMap(map, planLayer, planMarkers);
-    map.on("popupopen", (event) => initPreviewRefresh(event.popup.getElement()));
-    map.on("popupclose", (event) => disposePreviewRefresh(event.popup.getElement()));
+    map.on("moveend", rememberView);
+    planSelect?.addEventListener("change", rememberView);
+    if (restore && restore.group.hasLayer(restore.marker)) {
+      const {marker, group} = restore;
+      const open = () => {
+        // The saved center already includes the pan made when the popup first opened.
+        const popup = marker.getPopup();
+        popup.options.autoPan = false;
+        marker.openPopup();
+        popup.options.autoPan = true;
+      };
+      if (map.hasLayer(marker)) open();
+      else {
+        const cluster = group.getVisibleParent?.(marker);
+        if (cluster?.spiderfy) {
+          group.once("spiderfied", open);
+          cluster.spiderfy();
+        }
+      }
+    }
+
+    function rememberView() {
+      const url = new URL(location.href);
+      const {lat, lng} = map.getCenter();
+      url.searchParams.set("view", [map.getZoom(), lat.toFixed(8), lng.toFixed(8)].join(","));
+      if (planSelect?.value) url.searchParams.set("plan", planSelect.value);
+      else url.searchParams.delete("plan");
+      if (selected) url.searchParams.set("camera", selected.camera.id);
+      else url.searchParams.delete("camera");
+      const back = relativeUrl(url);
+      if (url.href !== location.href) history.replaceState(history.state, "", back);
+      if (selected) {
+        const player = new URL(selected.camera.player, url);
+        player.searchParams.set("back", back);
+        selected.popup.getElement().querySelectorAll("[data-map-player]").forEach(link => {
+          link.href = relativeUrl(player);
+        });
+      }
+    }
+  }
+
+  function readMapView(value) {
+    if (!value) return null;
+    const parts = value.split(",");
+    if (parts.length !== 3 || parts.some(part => !part.trim())) return null;
+    const [zoom, lat, lng] = parts.map(Number);
+    return Number.isInteger(zoom) && zoom >= 0 && zoom <= 24
+      && Number.isFinite(lat) && Math.abs(lat) <= 90 && Number.isFinite(lng) && Math.abs(lng) <= 180
+      ? {zoom, lat, lng} : null;
   }
 
   function initCameraPositionEditor() {
@@ -670,7 +734,7 @@
     const unavailableClass = camera.streamUnavailable ? " stream-unavailable" : "";
     const previewLabel = tr("openPlayer", tr("openVideo", "Открыть видео"));
     const preview = camera.preview
-      ? `<a class="map-popup-preview is-loading${unavailableClass}" href="${escapeHtml(camera.player)}" aria-label="${escapeHtml(previewLabel)}"><canvas data-preview-src="${escapeHtml(camera.preview)}" data-preview-refresh="off" width="640" height="360" aria-hidden="true" hidden></canvas><span class="preview-spinner" aria-hidden="true"></span><span class="preview-state map-popup-preview-state">${escapeHtml(stateText)}</span><span class="preview-play" aria-hidden="true"></span></a>`
+      ? `<a data-map-player class="map-popup-preview is-loading${unavailableClass}" href="${escapeHtml(camera.player)}" aria-label="${escapeHtml(previewLabel)}"><canvas data-preview-src="${escapeHtml(camera.preview)}" data-preview-refresh="off" width="640" height="360" aria-hidden="true" hidden></canvas><span class="preview-spinner" aria-hidden="true"></span><span class="preview-state map-popup-preview-state">${escapeHtml(stateText)}</span><span class="preview-play" aria-hidden="true"></span></a>`
       : `<div class="map-popup-preview no-preview${unavailableClass}"><span class="preview-spinner" aria-hidden="true"></span><span class="preview-state map-popup-preview-state">${escapeHtml(stateText)}</span></div>`;
     const favoriteTitle = camera.favorite
       ? tr("removeFavorite", "Удалить из избранного")
@@ -684,7 +748,7 @@
         <strong>${escapeHtml(camera.name)}</strong>
         <span>${escapeHtml(camera.server || "")}</span>
         <div class="map-popup-actions">
-          <a href="${escapeHtml(camera.player)}">${escapeHtml(tr("openVideo", "Открыть видео"))}</a>
+          <a data-map-player href="${escapeHtml(camera.player)}">${escapeHtml(tr("openVideo", "Открыть видео"))}</a>
           <form method="post" action="/favorite/toggle" class="favorite-form">
             <input type="hidden" name="csrf" value="${escapeHtml(window.SESAME_CSRF || "")}">
             <input type="hidden" name="camera_id" value="${escapeHtml(camera.id)}">
