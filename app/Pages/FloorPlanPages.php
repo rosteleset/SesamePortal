@@ -188,10 +188,13 @@ trait FloorPlanPages
                 . ' data-direction="' . (int)$row['direction_deg'] . '" data-angle="' . (int)$row['view_angle_deg'] . '"'
                 . ' data-name="' . Util::h($row['name']) . '">' . Util::h($row['name'] . ($row['plan_name'] ? ' · ' . $row['plan_name'] : '')) . '</option>';
         }
-        echo '</select></label><div class="form-row"><label>' . self::fpText('Направление (°, 0 — север)', 'Direction (°, 0 is north)')
+        echo '</select></label><div><button type="button" class="btn" data-pick-camera disabled>' . self::fpText('Выбрать по метке', 'Select by marker') . '</button></div><div class="form-row"><label>' . self::fpText('Направление (°, 0 — север)', 'Direction (°, 0 is north)')
             . '<input name="direction_deg" type="number" min="0" max="359" required disabled></label><label>' . self::fpText('Угол обзора (°)', 'Field of view (°)')
             . '<input name="view_angle_deg" type="number" min="1" max="180" required disabled></label></div>'
-            . '<p>' . self::fpText('Выберите камеру в списке или на плане. Чтобы повернуть сектор, потяните за точку на его конце. Чтобы перенести камеру, щёлкните по новому месту и сохраните изменения.', 'Select a camera from the list or on the plan. Drag the handle at the end of the sector to rotate it. To move the camera, click its new position and save your changes.') . '</p>'
+            . '<p role="status" data-select="' . self::fpText('Выберите камеру в списке или щёлкните её метку на плане.', 'Choose a camera from the list or click its marker on the plan.') . '"'
+            . ' data-place="' . self::fpText('Щёлкните внутри рамки плана, чтобы задать положение камеры. Для поворота сектора потяните за точку на его конце.', 'Click inside the plan outline to position the camera. Drag the handle at the tip of the sector to rotate it.') . '"'
+            . ' data-pending="' . self::fpText('Положение выбрано. Можно уточнить точку, повернуть сектор или сохранить изменения.', 'Position selected. You can adjust the point, rotate the sector or save your changes.') . '"'
+            . ' data-outside="' . self::fpText('Точка за границей изображения. Щёлкните внутри рамки плана.', 'This point is outside the image. Click inside the plan outline.') . '"></p>'
             . '<input type="hidden" name="x"><input type="hidden" name="y"><div id="fp-camera-map" class="fp-map"></div><div class="fp-toolbar"><button class="btn primary" name="action" value="place" disabled>' . self::fpText('Сохранить изменения', 'Save changes') . '</button><button class="btn" name="action" value="unplace" formnovalidate disabled>' . self::fpText('Снять с плана', 'Remove from plan') . '</button></div></form></section>';
     }
 }
