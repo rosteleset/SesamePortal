@@ -222,8 +222,8 @@
     return L.divIcon({className:"fp-point fp-point-" + key, html:key.toUpperCase(), iconSize:[24,24], iconAnchor:[12,12]});
   }
 
-  function paperClick(plan, event) {
-    const x = event.latlng.lng, y = plan.height - event.latlng.lat;
+  function pointOnPlan(plan, latlng) {
+    const x = latlng.lng, y = plan.height - latlng.lat;
     return x >= 0 && x <= plan.width && y >= 0 && y <= plan.height ? {x,y} : null;
   }
 
@@ -258,7 +258,7 @@
     }
     const selected = () => fields.point.value;
     paper.on("click", event => {
-      const p = paperClick(plan, event);
+      const p = pointOnPlan(plan, event.latlng);
       if (!p) return;
       fields[selected()+"_x"].value = p.x.toFixed(3);
       fields[selected()+"_y"].value = p.y.toFixed(3);
@@ -289,6 +289,11 @@
     const {camera: select, direction_deg: direction, view_angle_deg: angle} = form.elements;
     const save = form.querySelector('[value="place"]');
     const unplace = form.querySelector('[value="unplace"]');
+    const pickCamera = form.querySelector('[data-pick-camera]');
+    const hint = form.querySelector('[role="status"]');
+    L.rectangle([[0,0], [plan.height,plan.width]], {
+      color:"#666", weight:1, dashArray:"4 4", fill:false, interactive:false
+    }).addTo(paper);
     const marks = L.layerGroup().addTo(paper);
     const preview = L.layerGroup();
     const sector = L.polygon([], {color:"#006876", weight:1.5, fillOpacity:0.22, interactive:false}).addTo(preview);
@@ -338,6 +343,7 @@
     function drawMarkers() {
       marks.clearLayers();
       center = null;
+      let selectedMarker;
       for (const option of select.options) {
         const selected = option.selected;
         const placed = option.dataset.lat && option.dataset.lng;
@@ -349,12 +355,18 @@
         if (selected) center = point;
         const marker = L.circleMarker(point, {bubblingMouseEvents:false, radius:selected ? 8 : 5, color:selected ? "#a73713" : "#006876", fillOpacity:1})
           .addTo(marks).bindTooltip(label);
-        marker.on("click", () => {
-          if (option.selected) return;
+        if (selected) selectedMarker = marker;
+        marker.on("click", event => {
+          if (select.value) {
+            // Leaflet snaps clicks on small circle markers to the marker's centre.
+            placeAt(paper.mouseEventToLatLng(event.originalEvent));
+            return;
+          }
           select.value = option.value;
           selectCamera();
         });
       }
+      selectedMarker?.bringToFront();
       form.elements.x.value = pending?.x ?? "";
       form.elements.y.value = pending?.y ?? "";
       unplace.disabled = !select.selectedOptions[0]?.hasAttribute("data-lat");
@@ -364,6 +376,8 @@
     function selectCamera() {
       const option = select.selectedOptions[0];
       pending = null;
+      pickCamera.disabled = !select.value;
+      hint.textContent = select.value ? hint.dataset.place : hint.dataset.select;
       direction.disabled = angle.disabled = !select.value;
       direction.value = option?.dataset.direction ?? "";
       angle.value = option?.dataset.angle ?? "";
@@ -375,12 +389,24 @@
       if (direction.valueAsNumber === Number(option?.dataset.direction)) formData.delete(direction.name);
       if (angle.valueAsNumber === Number(option?.dataset.angle)) formData.delete(angle.name);
     });
-    select.addEventListener("change", selectCamera);
-    paper.on("click", event => {
-      if (!select.value) return;
-      const p = paperClick(plan, event);
-      if (p) {pending=p; drawMarkers();}
+    pickCamera.addEventListener("click", () => {
+      select.value = "";
+      selectCamera();
+      paper.getContainer().focus({preventScroll:true});
     });
+    select.addEventListener("change", selectCamera);
+    function placeAt(latlng) {
+      if (!select.value) return;
+      const point = pointOnPlan(plan, latlng);
+      if (!point) {
+        hint.textContent = hint.dataset.outside;
+        return;
+      }
+      pending = point;
+      hint.textContent = hint.dataset.pending;
+      drawMarkers();
+    }
+    paper.on("click", event => placeAt(event.latlng));
     selectCamera();
   }
 
