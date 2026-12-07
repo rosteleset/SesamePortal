@@ -138,9 +138,13 @@ instead of writing the cached configuration. API updates forward only explicitly
 supplied fields. Creation and the separate manual sync action still send the
 full Portal-managed configuration.
 
-The administrative camera table refreshes archive depth and recording status
-with one stream-list read per selected DVR before filtering and pagination.
-These values update only the local display metadata, never DVR configuration.
+The administrative camera table and list API filter and paginate local data
+without waiting for DVRs. After the table is displayed, the browser requests
+the current archive depth and recording flag once per relevant DVR. Results
+update the rows and pagination in place, not the edit form or filter controls.
+Concurrent visits reuse a DVR response for 15 seconds. There is no scheduled
+or periodic poll; the list API only reads local data. Until the first
+observation the list uses the configured values.
 Observations are stored separately so unsent `skipSync` edits remain intact.
 Opening a camera form also refreshes this metadata. An unavailable DVR or
 missing stream leaves the last known values intact and shows a table warning.

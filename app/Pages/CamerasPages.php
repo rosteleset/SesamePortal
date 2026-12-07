@@ -8,6 +8,35 @@ use PDO;
 
 trait CamerasPages
 {
+    private const CAMERA_LIST_COLUMNS = ['name', 'server_name', 'dvr_control_mode', 'agent_id', 'agent_camera_id', 'retention_days', 'archive_enabled', 'last_sync_message'];
+
+    private static function cameraListRefresh(): void
+    {
+        Auth::requireAdmin();
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            header('Allow: POST');
+            self::apiJson(['ok' => false], 405);
+        }
+        $id = filter_var($_POST['server_id'] ?? '', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if (!$id) self::apiJson(['ok' => false], 400);
+        session_write_close();
+        $ok = DvrClient::refreshCameraListSettings($id);
+        self::apiJson(['ok' => $ok], $ok === null ? 202 : 200);
+    }
+
+    private static function cameraListTable(): void
+    {
+        Auth::requireAdmin();
+        if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+            header('Allow: GET');
+            self::apiJson(['ok' => false], 405);
+        }
+        $list = self::filteredCameras();
+        header('Cache-Control: no-store');
+        header('Content-Type: text/html; charset=utf-8');
+        self::tableResults(self::CAMERA_LIST_COLUMNS, $list['rows'], '/admin/cameras', true, $list);
+    }
+
     private static function cameras(): void
     {
         Auth::requireAdmin();
@@ -185,9 +214,6 @@ trait CamerasPages
         $servers = Repo::all('dvr_servers', 'name ASC');
         $groups = self::groupRowsWithDisplayLabels(Repo::all('portal_groups', 'name ASC'));
         $list = self::filteredCameras();
-        if ($settingsWarning === '' && $list['settings_unavailable'] !== []) {
-            $settingsWarning = self::t('cameras.listSettingsUnavailable', 'Some DVR settings could not be refreshed. The camera table keeps their last known values.');
-        }
         $backPath = self::safeLocalPath((string)($_GET['back'] ?? ''));
         $cameras = $list['rows'];
         $defaultMapCenter = PortalSettings::mapCenter();
@@ -277,8 +303,13 @@ trait CamerasPages
             self::groupCheckboxTree(self::t('cameras.groups', 'Группы'), 'group_ids[]', $groups, $linkedGroups);
             $saveDisabled = $edit && !$settingsLoaded && ($form['dvr_control_mode'] ?? 'managed') !== 'read_only';
             echo '<button class="primary"' . ($saveDisabled ? ' disabled' : '') . '>' . self::t('action.saveSync', 'Сохранить и синхронизировать') . '</button></form></section>';
-            self::table(self::t('cameras.title', 'Камеры'), ['name', 'server_name', 'dvr_control_mode', 'agent_id', 'agent_camera_id', 'retention_days', 'archive_enabled', 'last_sync_message'], $cameras, '/admin/cameras', true, $list);
+            self::table(self::t('cameras.title', 'Камеры'), self::CAMERA_LIST_COLUMNS, $cameras, '/admin/cameras', true, $list);
             echo '</div>';
+            $ids = $list['server_id'] === '' ? DB::pdo()->query('SELECT DISTINCT server_id FROM cameras WHERE server_id IS NOT NULL')->fetchAll(PDO::FETCH_COLUMN)
+                : ($list['server_id'] === 'none' ? [] : [(int)$list['server_id']]);
+            if ($ids) {
+                echo '<script defer src="' . Util::h(self::assetUrl('/assets/camera-list.js')) . '" data-servers="' . Util::h(implode(',', $ids)) . '"></script>';
+            }
         });
     }
 
@@ -329,9 +360,6 @@ trait CamerasPages
     private static function filteredCameras(int $pageSize = 25): array
     {
         $filters = self::cameraListFilters();
-        $unavailable = $filters['server_id'] === 'none' ? [] : DvrClient::refreshCameraListSettings(
-            $filters['server_id'] !== '' ? (int)$filters['server_id'] : null
-        );
         $page = $filters['page'];
         $where = [];
         $params = [];
@@ -400,7 +428,6 @@ trait CamerasPages
             'total' => $total,
             'page' => $page,
             'pageSize' => $pageSize,
-            'settings_unavailable' => $unavailable,
             ...$filters,
         ];
     }
