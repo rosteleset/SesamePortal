@@ -68,7 +68,7 @@ function playbackStatus(string $token, string $ip, string $proto='hls', array $c
     return playbackResponse($token, $ip, $proto, $capabilities)[0];
 }
 expectSession(playbackStatus($winner, '192.0.2.5') === 200, 'Incumbent still plays');
-expectSession(playbackStatus($winner, '192.0.2.5','hls',[]) === 403, 'Restricted HLS requires protected segments');
+expectSession(playbackResponse($winner, '192.0.2.5','hls',[]) === [403, 'protected_segments_required'], 'IP policy still requires protected segments with a session cap');
 foreach (['webrtc','rtsp'] as $protocol) {
     expectSession(playbackStatus($winner, '192.0.2.5',$protocol) === 200, 'Revocable streaming grant');
     expectSession(playbackStatus($winner, '192.0.2.5',$protocol,[]) === 403, 'Legacy DVR must not open an irrevocable session');
@@ -89,6 +89,12 @@ expectSession(playbackStatus($winner, '192.0.2.1') === 403, 'Logout revokes the 
 expectSession(Auth::login('user','test-only-password'), 'Slot released on logout');
 $first = Auth::user()['playback_token'];
 $pdo->exec('UPDATE users SET max_sessions=0');
+foreach (['hls','failover'] as $protocol) {
+    foreach ([[], ['protected_segments'=>'0']] as $unprotected) {
+        expectSession(playbackResponse($first, '192.0.2.1', $protocol, $unprotected) === [403, 'protected_segments_required'], 'IP-only policy requires protected segments');
+    }
+    expectSession(playbackStatus($first, '192.0.2.1', $protocol, ['protected_segments'=>'1']) === 200, 'Protected playback from an allowed IP');
+}
 foreach (['webrtc','rtsp'] as $protocol) {
     // IP-only and session-limit-only policies must each fail closed on their own.
     expectSession(playbackResponse($first, '192.0.2.1', $protocol, []) === [403, 'session_recheck_required'], 'IP-only policy requires a renewable grant');
@@ -107,6 +113,18 @@ $user = $pdo->query('SELECT * FROM users')->fetch();
 [$second] = PortalSessions::admit($user, null, false, null);
 expectSession($second && $first !== $second && count(PortalSessions::activeFor(1)) === 2, 'Unlimited sessions get distinct tokens');
 $pdo->exec('UPDATE users SET max_sessions=1');
+foreach (['hls','failover'] as $protocol) {
+    foreach ([[], ['protected_segments'=>'0'], ['protected_segments'=>'1']] as $capabilities) {
+        foreach (['true','false'] as $archive) {
+            expectSession(playbackResponse($first, '192.0.2.1', $protocol, $capabilities + ['dvr'=>$archive]) === [200, 'ok'],
+                'Session cap alone admits live and archive playlists regardless of segment protection');
+        }
+    }
+    foreach ([$winner, $static] as $notActiveSession) {
+        expectSession(playbackResponse($notActiveSession, '192.0.2.1', $protocol, ['dvr'=>'true']) === [403, 'denied'],
+            'Unprotected archive playlists still require an active session when capped');
+    }
+}
 foreach (['webrtc','rtsp'] as $protocol) {
     expectSession(playbackResponse($first, '192.0.2.1', $protocol, []) === [403, 'session_recheck_required'], 'Session cap alone requires a renewable grant');
 }
