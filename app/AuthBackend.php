@@ -32,8 +32,8 @@ trait AuthBackend
             echo "denied\n";
             return;
         }
-        $restricted = (int)$user['max_sessions'] > 0 || !empty($user['playback_ip_ranges']);
-        if ($restricted && in_array($proto, ['hls', 'failover'], true) && ($_GET['protected_segments'] ?? '') !== '1') {
+        $ipRestricted = !empty($user['playback_ip_ranges']);
+        if ($ipRestricted && in_array($proto, ['hls', 'failover'], true) && ($_GET['protected_segments'] ?? '') !== '1') {
             http_response_code(403);
             echo "protected_segments_required\n";
             return;
@@ -55,6 +55,7 @@ trait AuthBackend
             return;
         }
 
+        $restricted = $ipRestricted || (int)$user['max_sessions'] > 0;
         $checkDuringPlayback = in_array($proto, ['webrtc', 'rtsp'], true) && ($session || $restricted) && ($_GET['action'] ?? '') !== 'publish';
         $support = $_GET['supports_session_recheck'] ?? null;
         $lease = $checkDuringPlayback && $support === '1';
