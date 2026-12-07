@@ -49,6 +49,20 @@ function lastWrite(): array
     return $writes[array_key_last($writes)];
 }
 
+function refreshSettings(array $servers = [1, 2]): array
+{
+    global $stateDir, $csrf;
+    $result = [];
+    foreach ($servers as $id) {
+        // Simulate visiting again outside the short cross-tab reuse window.
+        file_put_contents($stateDir . "/camera-refresh-$id.lock", '');
+        [$status, $body] = settingsRequest('POST', '/admin/cameras/refresh', ['server_id' => $id, 'csrf' => $csrf]);
+        expectSettings($status === 200, 'Background request completes');
+        $result[$id] = json_decode($body, true, 512, JSON_THROW_ON_ERROR)['ok'];
+    }
+    return $result;
+}
+
 function startSettingsServer(array $args): string
 {
     global $root, $stateDir, $processes;
@@ -165,11 +179,31 @@ try {
         $pdo->prepare('INSERT INTO cameras(name,source_url,server_id,dvr_stream_name,dvr_control_mode,agent_id,agent_camera_id,retention_days,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)')
             ->execute(['Stale ' . $server, 'rtsp://example.invalid/stale', $serverId, 'cam', $server === 'two' ? 'edge_agent' : 'managed', 'old-agent', 'old-camera', '7d', $now, $now]);
     }
-    $base = startSettingsServer(['-t', 'public', 'public/index.php']);
+    $base = startSettingsServer(['-t', 'public', 'tests/video_walls_router.php']);
     expectSettings(settingsRequest('POST', '/login', ['login' => 'settings-admin', 'password' => 'test-password'])[0] === 303, 'Login');
 
-    $table = settingsTable(settingsRequest('GET', '/admin/cameras')[1]);
-    expectSettings($table[1][5] === '30m' && $table[2][5] === '2d', 'Table loads current retention from the correct DVR without opening a camera form');
+    $initial = settingsRequest('GET', '/admin/cameras')[1];
+    $csrf = settingsForm(0, $initial)['csrf'];
+    $table = settingsTable($initial);
+    expectSettings($table[1][5] === '7d' && $table[2][5] === '7d', 'Cold table uses local values before the first poll');
+    expectSettings(settingsRequest('GET', '/admin/cameras/refresh')[0] === 405
+        && settingsRequest('POST', '/admin/cameras/refresh', ['server_id' => 1])[0] === 419, 'Background refresh requires POST and CSRF');
+    $lock = fopen($stateDir . '/camera-refresh-1.lock', 'c');
+    flock($lock, LOCK_EX);
+    expectSettings(settingsRequest('POST', '/admin/cameras/refresh', ['csrf' => $csrf, 'server_id' => 1])[0] === 202, 'Overlapping tab gets a pending result');
+    fclose($lock);
+    expectSettings(fixture()['requests'] === [], 'Neither a table open nor an overlapping job polls the DVR');
+    if (getenv('SESAME_CAMERA_BROWSER_TEST') === '1') {
+        $browser = proc_open(['node', 'tests/camera_list_browser.cjs', $base], [0 => STDIN, 1 => STDOUT, 2 => STDERR], $pipes, $root);
+        expectSettings(proc_close($browser) === 0, 'Camera list browser test');
+    } else {
+        refreshSettings();
+    }
+    settingsRequest('POST', '/admin/cameras/refresh', ['csrf' => $csrf, 'server_id' => 1]);
+    $partial = settingsRequest('GET', '/admin/cameras/table')[1];
+    expectSettings(!str_contains($partial, 'name="display_name"') && str_contains($partial, 'pager-note'), 'Fragment contains rows and pagination but no editable camera form');
+    $table = settingsTable($partial);
+    expectSettings($table[1][5] === '30m' && $table[2][5] === '2d', 'Table reads the latest background retention observations');
     expectSettings($table[1][6] === 'да' && $table[2][6] === 'нет', 'Table loads current archive recording flags');
     expectSettings(array_column(fixture()['requests'], 'path') === ['/one/api/streams', '/two/api/streams'], 'Only one batch request per DVR, not one request per camera');
     $local = $pdo->query('SELECT * FROM cameras WHERE id=1')->fetch();
@@ -182,22 +216,27 @@ try {
     $startRequests = count(fixture()['requests']);
     $filtered = settingsTable(settingsRequest('GET', '/admin/cameras?archive=off&server_id=2')[1]);
     expectSettings(array_keys($filtered) === [2], 'Archive filter uses live values before pagination');
-    expectSettings(array_column(array_slice(fixture()['requests'], $startRequests), 'path') === ['/two/api/streams'], 'Server filter only contacts the selected DVR');
+    expectSettings($startRequests === 2 && count(fixture()['requests']) === $startRequests, 'Sorting and filtering never contact a DVR');
     fixture(function (&$s) {
         $s['servers']['two']['cam']['retentionDays'] = '15m';
         $s['servers']['two']['cam']['archiveEnabled'] = true;
         $s['wrappedLists']['two'] = true;
     });
     $filtered = settingsTable(settingsRequest('GET', '/admin/cameras?archive=off&server_id=2')[1]);
-    expectSettings($filtered === [] && $pdo->query('SELECT dvr_retention_days FROM cameras WHERE id=2')->fetchColumn() === '15m', 'Next table open refreshes direct DVR edits, including wrapped list responses');
+    expectSettings(array_keys($filtered) === [2], 'A table open between polls keeps the last snapshot');
+    refreshSettings([2]);
+    $filtered = settingsTable(settingsRequest('GET', '/admin/cameras/table?archive=off&server_id=2')[1]);
+    expectSettings($filtered === [] && $pdo->query('SELECT dvr_retention_days FROM cameras WHERE id=2')->fetchColumn() === '15m', 'Next poll picks up direct DVR edits, including wrapped list responses');
     [$status, $body] = settingsRequest('GET', '/api/portal/v1/cameras?server_id=2', null, true);
     expectSettings($status === 200 && json_decode($body, true)['cameras'][0]['retentionDays'] === '15m', 'Admin API list uses refreshed table metadata too');
+    expectSettings(array_column(array_slice(fixture()['requests'], $startRequests), 'path') === ['/two/api/streams'], 'Only the selected DVR was polled');
 
     fixture(function (&$s) { $s['errors']['GET /two/api/streams'] = 503; $s['servers']['one']['cam']['retentionDays'] = '45m'; });
-    $unavailableList = settingsRequest('GET', '/admin/cameras')[1];
+    $availability = refreshSettings();
+    $unavailableList = settingsRequest('GET', '/admin/cameras/table')[1];
     $table = settingsTable($unavailableList);
     expectSettings($table[1][5] === '45m' && $table[2][5] === '15m', 'Unavailable DVR keeps cached values while other DVR refreshes');
-    expectSettings(str_contains($unavailableList, 'последние известные значения'), 'List warns when cached values are shown');
+    expectSettings($availability === [1 => true, 2 => false], 'Background response distinguishes the unavailable DVR');
     fixture(function (&$s) {
         unset($s['errors']['GET /two/api/streams']);
         $s['servers']['one']['cam']['retentionDays'] = '30m';
@@ -206,12 +245,14 @@ try {
     });
     foreach ([['unexpected' => true], []] as $invalidList) {
         fixture(function (&$s) use ($invalidList) { $s['responses']['GET /two/api/streams'] = $invalidList; });
-        $page = settingsRequest('GET', '/admin/cameras?server_id=2')[1];
-        expectSettings(settingsTable($page)[2][5] === '15m' && str_contains($page, 'последние известные значения'), 'Invalid response or missing stream keeps last known metadata and warns');
+        $availability = refreshSettings([2]);
+        $page = settingsRequest('GET', '/admin/cameras/table?server_id=2')[1];
+        expectSettings(settingsTable($page)[2][5] === '15m' && !$availability[2], 'Invalid response or missing stream keeps last known metadata and warns');
     }
     fixture(function (&$s) { unset($s['responses']['GET /two/api/streams']); });
+    refreshSettings();
     $startRequests = count(fixture()['requests']);
-    settingsRequest('GET', '/admin/cameras?server_id=none');
+    expectSettings(!str_contains(settingsRequest('GET', '/admin/cameras?server_id=none')[1], '/assets/camera-list.js'), 'Unassigned filter schedules no polls');
     expectSettings(count(fixture()['requests']) === $startRequests, 'Unassigned camera filter performs no DVR requests');
     settingsRequest('GET', '/admin/cameras');
     $old = SesamePortal\Repo::camera(1);
@@ -325,6 +366,7 @@ try {
     $beforeWrites = count(writes());
     settingsRequest('PATCH', '/api/portal/v1/cameras/1', ['audioCodec' => 'copy', 'retentionDays' => '8h', 'skipSync' => true], true);
     expectSettings(count(writes()) === $beforeWrites, 'skipSync preserved');
+    refreshSettings();
     $table = settingsTable(settingsRequest('GET', '/admin/cameras')[1]);
     expectSettings($table[1][5] === '4h' && $pdo->query('SELECT retention_days FROM cameras WHERE id=1')->fetchColumn() === '8h', 'Table displays actual DVR depth without discarding unsent skipSync settings');
     expectSettings(count(writes()) === $beforeWrites, 'Refreshing pending settings does not trigger a sync');
@@ -335,8 +377,8 @@ try {
     expectSettings($status === 201 && json_decode($body, true)['sync']['ok'], 'New stream still created');
     expectSettings(lastWrite()['method'] === 'POST' && fixture()['servers']['one']['new-cam']['authMode'] === 'authBackend', 'New stream gets full initial configuration');
     $createdId = (int)json_decode($body, true)['camera']['id'];
-    settingsRequest('GET', '/admin/cameras');
-    expectSettings($pdo->query('SELECT dvr_retention_days FROM cameras WHERE id=' . $createdId)->fetchColumn() === '5d', 'Created stream receives observed metadata on table read');
+    refreshSettings();
+    expectSettings($pdo->query('SELECT dvr_retention_days FROM cameras WHERE id=' . $createdId)->fetchColumn() === '5d', 'Created stream receives observed metadata on next background poll');
     settingsRequest('PATCH', '/api/portal/v1/cameras/' . $createdId, ['serverId' => 2, 'skipSync' => true], true);
     expectSettings($pdo->query('SELECT dvr_retention_days FROM cameras WHERE id=' . $createdId)->fetchColumn() === null, 'Rebinding clears observations from the previous DVR');
     settingsRequest('PATCH', '/api/portal/v1/cameras/' . $createdId, ['serverId' => 1, 'skipSync' => true], true);

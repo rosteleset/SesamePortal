@@ -56,26 +56,26 @@ final class DvrClient
         return ['ok' => true, 'camera' => $camera];
     }
 
-    public static function refreshCameraListSettings(?int $serverId = null): array
+    // null means another tab is already refreshing this DVR.
+    public static function refreshCameraListSettings(int $serverId): ?bool
     {
-        $query = DB::pdo()->prepare('SELECT id, server_id, name, dvr_stream_name, dvr_retention_days, dvr_archive_enabled FROM cameras WHERE server_id IS NOT NULL'
-            . ($serverId !== null ? ' AND server_id = ?' : ''));
-        $query->execute($serverId !== null ? [$serverId] : []);
-        $byServer = [];
-        foreach ($query->fetchAll() as $camera) {
-            $byServer[(int)$camera['server_id']][] = $camera;
-        }
-        $unavailable = [];
-        foreach ($byServer as $id => $cameras) {
-            $result = self::apiRequest($id, 'GET', '/api/streams', null, 5);
+        $query = DB::pdo()->prepare('SELECT id, server_id, name, dvr_stream_name, dvr_retention_days, dvr_archive_enabled FROM cameras WHERE server_id=?');
+        $query->execute([$serverId]);
+        $cameras = $query->fetchAll();
+        if (!$cameras) return true;
+
+        $lock = fopen(Config::get('state_dir') . '/camera-refresh-' . $serverId . '.lock', 'c+');
+        if (!$lock) return false;
+        try {
+            if (!flock($lock, LOCK_EX | LOCK_NB, $busy)) return $busy ? null : false;
+            $recent = json_decode(stream_get_contents($lock), true);
+            if (($recent['at'] ?? 0) > time() - 15) return (bool)$recent['ok'];
+            $result = self::apiRequest($serverId, 'GET', '/api/streams', null, 5);
             $data = $result['data'] ?? null;
             $streams = is_array($data) ? (array_is_list($data) ? $data : ($data['streams'] ?? null)) : null;
-            if (empty($result['ok']) || !is_array($streams) || !array_is_list($streams)) {
-                $unavailable[] = $id;
-                continue;
-            }
+            $ok = !empty($result['ok']) && is_array($streams) && array_is_list($streams);
             $byName = [];
-            foreach ($streams as $stream) {
+            foreach ($ok ? $streams : [] as $stream) {
                 if (is_array($stream) && is_string($stream['name'] ?? null)) {
                     $byName[$stream['name']] = $stream;
                 }
@@ -83,13 +83,18 @@ final class DvrClient
             foreach ($cameras as $camera) {
                 $name = (string)($camera['dvr_stream_name'] ?: $camera['name']);
                 if (!isset($byName[$name])) {
-                    $unavailable[] = $id;
+                    $ok = false;
                     continue;
                 }
                 self::cacheCameraListSettings($camera, $byName[$name]);
             }
+            rewind($lock);
+            ftruncate($lock, 0);
+            fwrite($lock, json_encode(['at' => time(), 'ok' => $ok], JSON_THROW_ON_ERROR));
+            return $ok;
+        } finally {
+            fclose($lock);
         }
-        return array_values(array_unique($unavailable));
     }
 
     private static function cacheCameraListSettings(array $camera, array $stream): void

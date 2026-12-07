@@ -24,12 +24,23 @@ trait TablesUi
                 echo '</form>';
             }
         }
+        echo '</div>';
+        if ($base === '/admin/cameras') {
+            echo '<div id="camera-refresh-warning" role="status" hidden>' . self::t('cameras.listSettingsUnavailable', 'Some DVR settings could not be refreshed. The camera table keeps their last known values.') . '</div><div id="camera-table-results">';
+        }
+        self::tableResults($columns, $rows, $base, $actions, $pager);
+        if ($base === '/admin/cameras') echo '</div>';
+        echo '</section>';
+    }
+
+    private static function tableResults(array $columns, array $rows, string $base, bool $actions, ?array $pager): void
+    {
         $tableClass = 'data-table';
         if (str_starts_with($base, '/admin/')) {
             $tableClass .= ' table-' . str_replace(['/', '_'], '-', trim(substr($base, strlen('/admin/')), '/'));
         }
 
-        echo '</div><div class="table-wrap"><table class="' . Util::h($tableClass) . '"><thead><tr>';
+        echo '<div class="table-wrap"><table class="' . Util::h($tableClass) . '"><thead><tr>';
         foreach ($columns as $column) {
             echo '<th>' . Util::h(self::columnLabel($column)) . '</th>';
         }
@@ -73,7 +84,6 @@ trait TablesUi
         if ($pager) {
             self::pager($base, $pager);
         }
-        echo '</section>';
     }
 
     private static function columnLabel(string $column): string
