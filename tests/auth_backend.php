@@ -82,6 +82,24 @@ for ($i = 1; $i <= 2; $i++) {
     $pdo->prepare('INSERT INTO camera_groups VALUES(?, ?)')->execute([$i, $i]);
 }
 
+$export = ['operation' => 'archive_mp4_export', 'name' => 'cam-1', 'proto' => 'hls', 'dvr' => 'true', 'token' => 'sp_viewer'];
+check(authRequest($export) === [200, "ok\n"], 'Unmarked export keeps remux');
+$pdo->exec('UPDATE cameras SET watermark_enabled = 1, watermark_intensity = 27 WHERE id = 1');
+[$status, $body] = authRequest($export + ['login' => 'spoof', 'watermark' => '0']);
+check($status === 200 && json_decode($body, true) === ['export_watermark' => ['login' => 'viewer', 'intensity' => 27]], 'Only the authorized identity and camera supply the mark');
+check(authRequest(array_diff_key($export, ['operation' => 1])) === [200, "ok\n"], 'No export policy on normal playback');
+check(authRequest(['name' => 'cam-2'] + $export)[0] === 403, 'Export respects camera ACL');
+$pdo->exec('UPDATE users SET hide_archive = 1 WHERE id = 2');
+check(authRequest($export)[0] === 403, 'Export respects hidden archive');
+$pdo->exec('UPDATE users SET hide_archive = 0 WHERE id = 2');
+$pdo->exec('UPDATE users SET max_sessions = 1 WHERE id = 2');
+[$session] = SesamePortal\PortalSessions::admit($pdo->query('SELECT * FROM users WHERE id=2')->fetch(), null, true, null);
+check(authRequest(['token' => $session] + $export) === [$status, $body], 'Session-bound download gets the same trusted login');
+check(authRequest($export)[0] === 403, 'Static token cannot bypass a session limit for export');
+$pdo->exec('DELETE FROM portal_sessions WHERE user_id = 2');
+check(authRequest(['token' => $session] + $export)[0] === 403, 'A revoked session cannot start a download');
+$pdo->exec('UPDATE users SET max_sessions = 0 WHERE id = 2');
+
 // Simulate upgrading a database with existing users, then repeat the migration.
 $pdo->exec('ALTER TABLE users DROP COLUMN ptz_allowed');
 DB::migrate();

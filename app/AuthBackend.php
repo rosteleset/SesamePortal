@@ -9,8 +9,13 @@ trait AuthBackend
     private static function authBackend(): void
     {
         $token = self::playbackTokenFromAuthRequest();
+        $mp4Export = ($_GET['operation'] ?? null) === 'archive_mp4_export';
         if (str_starts_with($token, RbtAuthBackend::PREFIX)) {
             [$status, $body] = RbtAuthBackend::playbackResponse($token, self::authBackendPtzRequest());
+            if ($status === 200 && $mp4Export && (int)(self::authBackendCamera(self::cameraNameFromAuthRequest())['watermark_enabled'] ?? 0) === 1) {
+                // RBT credentials identify a client, not a Portal login.
+                [$status, $body] = [403, "watermark_identity_required\n"];
+            }
             header('Cache-Control: no-store');
             http_response_code($status);
             echo $body;
@@ -40,9 +45,7 @@ trait AuthBackend
         }
 
         // Blocked cameras must reach the ACL check, not the unknown-stream admin exception.
-        $stmt = DB::pdo()->prepare('SELECT id, name, dvr_stream_name FROM cameras WHERE (dvr_stream_name = ? OR name = ?) LIMIT 1');
-        $stmt->execute([$cameraName, $cameraName]);
-        $camera = $stmt->fetch();
+        $camera = self::authBackendCamera($cameraName);
         if (!$camera && !self::authBackendAllowsUnknownCamera($staticUser)) {
             http_response_code(403);
             echo "denied\n";
@@ -67,7 +70,7 @@ trait AuthBackend
         }
         if (self::userArchiveHidden($user)) {
             $restriction = self::authBackendArchiveRestriction();
-            if ($restriction === 'deny') {
+            if ($mp4Export || $restriction === 'deny') {
                 http_response_code(403);
                 echo "archive_denied\n";
                 return;
@@ -85,7 +88,14 @@ trait AuthBackend
         }
 
         if ($session) PortalSessions::touch($token, (int)$user['session_last_seen']);
-        if ($lease) {
+        if ($mp4Export && (int)($camera['watermark_enabled'] ?? 0) === 1) {
+            header('Cache-Control: no-store');
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['export_watermark' => [
+                'login' => (string)$user['login'],
+                'intensity' => self::watermarkIntensity($camera['watermark_intensity']),
+            ]], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+        } elseif ($lease) {
             header('X-Sesame-Session-Recheck: 1');
             header('Content-Type: application/json; charset=utf-8');
             echo "{\"session_recheck\":true}\n";
@@ -99,6 +109,13 @@ trait AuthBackend
     private static function authBackendAllowsUnknownCamera(?array $staticUser): bool
     {
         return $staticUser !== null && ($staticUser['role'] ?? '') === 'admin';
+    }
+
+    private static function authBackendCamera(string $name): ?array
+    {
+        $stmt = DB::pdo()->prepare('SELECT id, name, dvr_stream_name, watermark_enabled, watermark_intensity FROM cameras WHERE (dvr_stream_name = ? OR name = ?) LIMIT 1');
+        $stmt->execute([$name, $name]);
+        return $stmt->fetch() ?: null;
     }
 
     private static function userArchiveHidden(array $user): bool
