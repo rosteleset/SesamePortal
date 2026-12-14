@@ -159,9 +159,17 @@ trap 'rollback_on_error $LINENO' ERR
 
 install_packages() {
   if command -v apt-get >/dev/null 2>&1; then
+    local nginx_package=() installed
+    # A shared DVR can have a dynamic RTMP module tied to this exact nginx build.
+    installed="$(dpkg-query -W -f='${db:Status-Status} ${Version}' nginx 2>/dev/null || true)"
+    if [[ "$installed" == "installed "* ]]; then
+      nginx_package=("nginx=${installed#installed }")
+    elif ! command -v nginx >/dev/null 2>&1; then
+      nginx_package=(nginx)
+    fi
     apt-get update
-    DEBIAN_FRONTEND=noninteractive apt-get install -y \
-      nginx certbot php-fpm php-cli php-sqlite3 php-curl php-mbstring sqlite3 rsync sudo libvips-tools
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove \
+      "${nginx_package[@]}" certbot php-fpm php-cli php-sqlite3 php-curl php-mbstring sqlite3 rsync sudo libvips-tools
   fi
 }
 
