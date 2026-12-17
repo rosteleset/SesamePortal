@@ -13,6 +13,7 @@
   initPreviewRefresh();
   initDensitySwitch();
   initGroupTreePickers();
+  initCameraGroups();
   initCameraFormVisibility();
   initDvrStreamOptions();
   initSubmitProgress();
@@ -979,6 +980,40 @@
     });
   }
 
+  function initCameraGroups() {
+    const panel = document.querySelector("[data-camera-groups]");
+    if (!panel) return;
+    const content = panel.querySelector("[data-group-content]");
+    const error = panel.querySelector('[role="alert"]');
+    let loading = false;
+    const load = async () => {
+      if (!panel.open || loading) return;
+      loading = true;
+      content.hidden = false;
+      error.hidden = true;
+      try {
+        const response = await fetch(panel.dataset.cameraGroups, {cache: "no-store", redirect: "error"});
+        if (!response.ok) throw new Error();
+        const template = document.createElement("template");
+        template.innerHTML = await response.text();
+        const tree = template.content.querySelector(".group-tree-field");
+        if (!tree) throw new Error();
+        const input = tree.querySelector("[data-group-tree-json]");
+        if (input) input.disabled = true;
+        content.replaceChildren(tree);
+        initGroupTreePickers(content);
+        panel.removeEventListener("toggle", load);
+      } catch {
+        content.hidden = true;
+        error.hidden = false;
+      } finally {
+        loading = false;
+      }
+    };
+    panel.addEventListener("toggle", load);
+    if (panel.open) load();
+  }
+
   function initGroupTreePickers(root = document) {
     const pickers = Array.from(root.querySelectorAll("[data-group-tree-picker]"));
     const toggles = Array.from(root.querySelectorAll("[data-group-tree-toggle]"));
@@ -1017,7 +1052,7 @@
       node?.classList.toggle("is-expanded", nextExpanded);
     };
 
-    const syncGroupTreeJson = (field) => {
+    const syncGroupTreeJson = (field, changed = false) => {
       const input = field?.querySelector("[data-group-tree-json]");
       if (!field || !input) return;
       const ids = [];
@@ -1030,6 +1065,11 @@
         }
       });
       input.value = JSON.stringify(ids);
+      const count = field.closest("[data-camera-groups]")?.querySelector("[data-group-count]");
+      if (count) {
+        count.textContent = String(ids.length);
+        if (changed) input.disabled = false;
+      }
     };
 
     jsonInputs.forEach((input) => {
@@ -1038,7 +1078,7 @@
       field.dataset.groupTreeJsonBound = "1";
       field.addEventListener("change", (event) => {
         if (event.target?.matches?.('.group-tree-checkbox-list input[type="checkbox"]')) {
-          syncGroupTreeJson(field);
+          syncGroupTreeJson(field, true);
         }
       });
       field.closest("form")?.addEventListener("submit", () => syncGroupTreeJson(field), { capture: true });
@@ -1057,11 +1097,12 @@
         event.preventDefault();
         const field = button.closest(".group-tree-field");
         const checked = button.hasAttribute("data-group-tree-check-all");
+        const batch = field?.querySelector("[data-group-tree-json]");
         field?.querySelectorAll('.group-tree-checkbox-list input[type="checkbox"]').forEach((checkbox) => {
           checkbox.checked = checked;
-          checkbox.dispatchEvent(new Event("change", { bubbles: true }));
+          if (!batch) checkbox.dispatchEvent(new Event("change", { bubbles: true }));
         });
-        syncGroupTreeJson(field);
+        syncGroupTreeJson(field, true);
       });
     });
 
@@ -1100,6 +1141,7 @@
       });
     });
 
+    if (!pickers.length) return;
     document.addEventListener("click", (event) => {
       pickers.forEach((picker) => {
         if (!picker.contains(event.target)) {

@@ -65,7 +65,9 @@ final class I18n
 
     public static function t(string $key, string $fallback): string
     {
-        return self::messages()[self::locale()][$key] ?? $fallback;
+        static $messages = null;
+        $messages ??= self::messages();
+        return $messages[self::locale()][$key] ?? $fallback;
     }
 
     public static function js(): array
@@ -1901,6 +1903,24 @@ final class I18n
             'geo.longitude' => 'Երկայնություն',
         ];
 
+        foreach ([
+            'ru' => 'Не удалось загрузить группы. Раскройте раздел ещё раз.',
+            'en' => 'Could not load groups. Reopen this section to retry.',
+            'de' => 'Gruppen konnten nicht geladen werden. Öffnen Sie den Abschnitt erneut.',
+            'fr' => 'Chargement des groupes impossible. Rouvrez cette section.',
+            'es' => 'No se pudieron cargar los grupos. Vuelva a abrir esta sección.',
+            'it' => 'Impossibile caricare i gruppi. Riapri questa sezione.',
+            'pt' => 'Não foi possível carregar os grupos. Volte a abrir esta secção.',
+            'bg' => 'Групите не се заредиха. Отворете раздела отново.',
+            'pl' => 'Nie udało się wczytać grup. Otwórz ponownie tę sekcję.',
+            'zh' => '无法加载分组。请重新打开此部分重试。',
+            'ja' => 'グループを読み込めませんでした。このセクションを開き直してください。',
+            'ko' => '그룹을 불러오지 못했습니다. 이 섹션을 다시 열어 주세요.',
+            'ar' => 'تعذر تحميل المجموعات. أعد فتح هذا القسم للمحاولة مجددا.',
+            'hy' => 'Չհաջողվեց բեռնել խմբերը։ Կրկին բացեք այս բաժինը։',
+        ] as $locale => $message) {
+            $messages[$locale]['cameras.groupsLoadFailed'] = $message;
+        }
         $messages = I18nCatalog::complete($messages);
         foreach (VideoWallTranslations::messages() as $locale => $items) {
             $messages[$locale] = array_replace($messages[$locale] ?? [], $items);

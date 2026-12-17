@@ -9,12 +9,12 @@ use DateTimeInterface;
 
 trait TablesUi
 {
-    private static function table(string $title, array $columns, array $rows, string $base, bool $actions = false, ?array $pager = null, bool $showSearch = true): void
+    private static function table(string $title, array $columns, array $rows, string $base, bool $actions = false, ?array $pager = null, bool $showSearch = true, ?callable $filters = null): void
     {
         echo '<section class="panel"><div class="section-head"><h2>' . Util::h($title) . '</h2>';
         if ($showSearch) {
-            if ($base === '/admin/cameras') {
-                self::cameraTableFilters($pager ?? []);
+            if ($filters !== null) {
+                $filters();
             } elseif ($base === '/admin/users') {
                 self::userTableFilters($pager ?? []);
             } else {

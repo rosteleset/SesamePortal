@@ -10,6 +10,31 @@ trait CamerasPages
 {
     private const CAMERA_LIST_COLUMNS = ['name', 'server_name', 'dvr_control_mode', 'agent_id', 'agent_camera_id', 'retention_days', 'archive_enabled', 'last_sync_message'];
 
+    private static function cameraGroups(): array
+    {
+        return DB::pdo()->query('SELECT id, name, parent_group_id FROM portal_groups ORDER BY name ASC')->fetchAll();
+    }
+
+    private static function cameraGroupTree(): void
+    {
+        Auth::requireAdmin();
+        if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+            header('Allow: GET');
+            http_response_code(405);
+            return;
+        }
+        session_write_close();
+        header('Cache-Control: no-store');
+        header('Content-Type: text/html; charset=utf-8');
+        $id = filter_var($_GET['edit'] ?? 0, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+        if ($id === false || ($id && !self::countRowsByColumn('cameras', 'id', $id))) {
+            http_response_code(404);
+            return;
+        }
+        $selected = $id ? self::linkedIds('camera_groups', 'camera_id', $id, 'group_id') : [];
+        self::groupCheckboxTree(self::t('cameras.groups', 'Группы'), 'group_ids[]', self::cameraGroups(), $selected, 'group_ids_json');
+    }
+
     private static function cameraListRefresh(): void
     {
         Auth::requireAdmin();
@@ -145,7 +170,10 @@ trait CamerasPages
                         $message = self::t('cameras.nameTaken', 'A camera with this name already exists. Choose another name.');
                     }
                     if ($message === '') {
-                        self::replaceLinks('camera_groups', 'camera_id', $id, 'group_id', $_POST['group_ids'] ?? []);
+                        // An unopened or unavailable group picker must not clear existing links.
+                        if (isset($_POST['group_ids_json']) || isset($_POST['group_ids'])) {
+                            self::replaceLinks('camera_groups', 'camera_id', $id, 'group_id', self::formIntArray('group_ids_json', 'group_ids'));
+                        }
                         $saved = Repo::camera($id);
                         $changes = $current && $baseline ? DvrClient::cameraSettingsPatch($baseline, $saved) : null;
                         $sync = DvrClient::syncCamera($id, $changes);
@@ -211,8 +239,8 @@ trait CamerasPages
         }
         $delete = self::cameraDeleteCandidate((int)($_GET['delete'] ?? 0));
         $linkedGroups = $edit ? self::linkedIds('camera_groups', 'camera_id', (int)$edit['id'], 'group_id') : [];
-        $servers = Repo::all('dvr_servers', 'name ASC');
-        $groups = self::groupRowsWithDisplayLabels(Repo::all('portal_groups', 'name ASC'));
+        $servers = $pdo->query('SELECT id, name FROM dvr_servers ORDER BY name ASC')->fetchAll();
+        $groups = self::groupRowsWithDisplayLabels(self::cameraGroups());
         $list = self::filteredCameras();
         $backPath = self::safeLocalPath((string)($_GET['back'] ?? ''));
         $cameras = $list['rows'];
@@ -300,10 +328,22 @@ trait CamerasPages
             echo '<option value="aac" ' . ($audioCodec === 'aac' ? 'selected' : '') . '>' . self::t('cameras.audioCodecAac', 'Транскодировать AAC') . '</option>';
             echo '</select></label></div></details>';
             echo '<label class="check"><input type="checkbox" name="blocked" ' . (!empty($form['blocked']) ? 'checked' : '') . '> ' . self::t('cameras.blocked', 'Заблокирована') . '</label>';
-            self::groupCheckboxTree(self::t('cameras.groups', 'Группы'), 'group_ids[]', $groups, $linkedGroups);
+            $groupTitle = self::t('cameras.groups', 'Группы');
+            if (isset($_GET['show_groups'])) {
+                echo '<input type="hidden" name="group_ids[]" value="">';
+                self::groupCheckboxTree($groupTitle, 'group_ids[]', $groups, $linkedGroups);
+            } else {
+                $treeUrl = '/admin/cameras/groups?edit=' . (int)($edit['id'] ?? 0);
+                echo '<details class="camera-stream-options" data-camera-groups="' . Util::h($treeUrl) . '">';
+                echo '<summary>' . Util::h($groupTitle) . ' (<span data-group-count>' . count($linkedGroups) . '</span>)</summary>';
+                echo '<div data-group-content><progress aria-label="' . Util::h($groupTitle) . '"></progress></div>';
+                echo '<div role="alert" hidden>' . Util::h(self::t('cameras.groupsLoadFailed', 'Could not load groups. Reopen this section to retry.')) . '</div>';
+                echo '<noscript><a href="/admin/cameras?' . Util::h(http_build_query(['show_groups' => 1] + $_GET)) . '">' . Util::h($groupTitle) . '</a></noscript></details>';
+            }
             $saveDisabled = $edit && !$settingsLoaded && ($form['dvr_control_mode'] ?? 'managed') !== 'read_only';
             echo '<button class="primary"' . ($saveDisabled ? ' disabled' : '') . '>' . self::t('action.saveSync', 'Сохранить и синхронизировать') . '</button></form></section>';
-            self::table(self::t('cameras.title', 'Камеры'), self::CAMERA_LIST_COLUMNS, $cameras, '/admin/cameras', true, $list);
+            self::table(self::t('cameras.title', 'Камеры'), self::CAMERA_LIST_COLUMNS, $cameras, '/admin/cameras', true, $list,
+                filters: static fn() => self::cameraTableFilters($list, $servers, $groups));
             echo '</div>';
             $ids = $list['server_id'] === '' ? DB::pdo()->query('SELECT DISTINCT server_id FROM cameras WHERE server_id IS NOT NULL')->fetchAll(PDO::FETCH_COLUMN)
                 : ($list['server_id'] === 'none' ? [] : [(int)$list['server_id']]);
@@ -498,10 +538,8 @@ trait CamerasPages
         return $column . ' ' . $direction . ', c.name ' . $tieDirection . ', c.id ASC';
     }
 
-    private static function cameraTableFilters(array $pager): void
+    private static function cameraTableFilters(array $pager, array $servers, array $groups): void
     {
-        $servers = Repo::all('dvr_servers', 'name ASC');
-        $groups = self::groupRowsWithDisplayLabels(Repo::all('portal_groups', 'name ASC'));
         $sortOptions = [
             'name' => self::columnLabel('name'),
             'stream' => self::t('cameras.streamName', 'Техническое имя потока'),

@@ -608,11 +608,14 @@ printf "%s" "$admin_cameras_form" | grep -q "Писать timelapse"
 printf "%s" "$admin_cameras_form" | grep -F -q 'data-dvr-dependent="timelapse" hidden'
 printf "%s" "$admin_cameras_form" | grep -q "Аудиокодек"
 printf "%s" "$admin_cameras_form" | grep -F -q 'pattern="[A-Za-z0-9][A-Za-z0-9._-]*"'
-printf "%s" "$admin_cameras_form" | grep -q "group-tree-checkbox-list"
-printf "%s" "$admin_cameras_form" | grep -F -q 'name="group_ids[]"'
-printf "%s" "$admin_cameras_form" | grep -q "data-group-tree-toggle"
+printf "%s" "$admin_cameras_form" | grep -F -q 'data-camera-groups="/admin/cameras/groups?edit=1"'
+! printf "%s" "$admin_cameras_form" | grep -q "group-tree-checkbox-list"
+admin_camera_groups="$(curl -fsS -b "$COOKIE_JAR" "http://127.0.0.1:$PORT/admin/cameras/groups?edit=1")"
+printf "%s" "$admin_camera_groups" | grep -q "group-tree-checkbox-list"
+printf "%s" "$admin_camera_groups" | grep -F -q 'name="group_ids_json"'
+printf "%s" "$admin_camera_groups" | grep -q "data-group-tree-toggle"
 printf "%s" "$admin_cameras_form" | grep -q "Smoke Subgroup"
-printf "%s" "$admin_cameras_form" | php -r '$html = stream_get_contents(STDIN); $selected = strpos($html, ">Smoke Group<"); $unselected = strpos($html, ">Moscow<"); exit($selected !== false && $unselected !== false && $selected < $unselected ? 0 : 1);'
+printf "%s" "$admin_camera_groups" | php -r '$html = stream_get_contents(STDIN); $selected = strpos($html, ">Smoke Group<"); $unselected = strpos($html, ">Moscow<"); exit($selected !== false && $unselected !== false && $selected < $unselected ? 0 : 1);'
 admin_cameras_back_form="$(curl -fsS -b "$COOKIE_JAR" "http://127.0.0.1:$PORT/admin/cameras?edit=1&back=%2Fviewer%2Fplayer%3Fid%3D1%26back%3D%252F%253Fcols%253D6")"
 printf "%s" "$admin_cameras_back_form" | grep -F -q 'href="/viewer/player?id=1&amp;back=%2F%3Fcols%3D6">Назад</a>'
 admin_cameras_new_form="$(curl -fsS -b "$COOKIE_JAR" "http://127.0.0.1:$PORT/admin/cameras")"

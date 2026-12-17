@@ -179,10 +179,20 @@ try {
         $pdo->prepare('INSERT INTO cameras(name,source_url,server_id,dvr_stream_name,dvr_control_mode,agent_id,agent_camera_id,retention_days,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)')
             ->execute(['Stale ' . $server, 'rtsp://example.invalid/stale', $serverId, 'cam', $server === 'two' ? 'edge_agent' : 'managed', 'old-agent', 'old-camera', '7d', $now, $now]);
     }
+    $pdo->prepare('INSERT INTO portal_groups(name,created_at) VALUES(?,?)')->execute(['Parent', $now]);
+    $pdo->prepare('INSERT INTO portal_groups(name,parent_group_id,created_at) VALUES(?,1,?)')->execute(['Child', $now]);
+    $pdo->exec('INSERT INTO camera_groups(camera_id,group_id) VALUES(1,2)');
     $base = startSettingsServer(['-t', 'public', 'tests/video_walls_router.php']);
+    expectSettings(settingsRequest('GET', '/admin/cameras/groups?edit=1')[0] === 303, 'Anonymous users cannot read camera groups');
     expectSettings(settingsRequest('POST', '/login', ['login' => 'settings-admin', 'password' => 'test-password'])[0] === 303, 'Login');
 
     $initial = settingsRequest('GET', '/admin/cameras')[1];
+    expectSettings(str_contains($initial, 'data-camera-groups=') && !str_contains($initial, 'group-tree-checkbox-list')
+        && str_contains($initial, 'Parent / Child'), 'Initial response has filters but no group checkbox tree');
+    expectSettings(settingsRequest('GET', '/admin/cameras/groups?edit=999')[0] === 404, 'Unknown camera is not an empty selection');
+    $tree = settingsRequest('GET', '/admin/cameras/groups?edit=1')[1];
+    expectSettings(str_contains($tree, 'name="group_ids_json" value="[2]"') && str_contains($tree, 'value="2" checked'), 'Lazy selection contains the saved child');
+    expectSettings(str_contains(settingsRequest('GET', '/admin/cameras?show_groups=1')[1], 'name="group_ids[]"'), 'Non-JS form includes group checkboxes');
     $csrf = settingsForm(0, $initial)['csrf'];
     $table = settingsTable($initial);
     expectSettings($table[1][5] === '7d' && $table[2][5] === '7d', 'Cold table uses local values before the first poll');
@@ -194,6 +204,11 @@ try {
     fclose($lock);
     expectSettings(fixture()['requests'] === [], 'Neither a table open nor an overlapping job polls the DVR');
     if (getenv('SESAME_CAMERA_BROWSER_TEST') === '1') {
+        // More than PHP's default max_input_vars: all memberships must use one form field.
+        $pdo->beginTransaction();
+        $extraGroup = $pdo->prepare('INSERT INTO portal_groups(name,parent_group_id,created_at) VALUES(?,1,?)');
+        for ($i = 3; $i <= 1573; $i++) $extraGroup->execute(["Group $i", $now]);
+        $pdo->commit();
         $browser = proc_open(['node', 'tests/camera_list_browser.cjs', $base], [0 => STDIN, 1 => STDOUT, 2 => STDERR], $pipes, $root);
         expectSettings(proc_close($browser) === 0, 'Camera list browser test');
     } else {
@@ -277,19 +292,24 @@ try {
     });
     $form['display_name'] = 'User changed title';
     expectSettings(saveSettings($form)[0] === 200, 'Save form');
+    expectSettings((int)$pdo->query('SELECT group_id FROM camera_groups WHERE camera_id=1')->fetchColumn() === 2, 'Unopened tree preserves membership');
     expectSettings(writes() === [['method' => 'PUT', 'path' => '/one/api/streams/cam', 'body' => ['displayName' => 'User changed title']]], 'Only user-changed title sent, not rounded quota or defaults');
     $actual = fixture()['servers']['one']['cam'];
     expectSettings($actual['eventArchiveMaxAge'] === '90d' && $actual['eventArchiveMaxBytes'] === 268_435_456 && $actual['audioCodec'] === 'aac', 'Concurrent DVR changes preserved');
     expectSettings($actual['authMode'] === 'public' && $actual['audioGainDb'] === 6 && $actual['ptzEnabled'], 'Unexposed DVR fields preserved');
     $secondTab['watermark_enabled'] = '1';
+    $secondTab['group_ids_json'] = '[1,2]';
     saveSettings($secondTab);
+    expectSettings((int)$pdo->query('SELECT COUNT(*) FROM camera_groups WHERE camera_id=1')->fetchColumn() === 2, 'Submitted group selection replaces links');
     expectSettings(count(writes()) === 1, 'Other tab local-only change sends nothing');
     expectSettings(fixture()['servers']['one']['cam']['displayName'] === 'User changed title', 'Old tab does not restore old title');
     $fresh = settingsForm(1);
     expectSettings($fresh['event_archive_max_mb'] === '256' && $fresh['audio_codec'] === 'aac', 'Next open reads latest DVR values');
     unset($fresh['event_archive_retention_enabled']);
+    $fresh['group_ids_json'] = '[]';
     $fresh['event_archive_max_age'] = '';
     saveSettings($fresh);
+    expectSettings((int)$pdo->query('SELECT COUNT(*) FROM camera_groups WHERE camera_id=1')->fetchColumn() === 0, 'Explicit empty selection clears links');
     expectSettings(lastWrite()['body'] === ['eventArchiveRetentionEnabled' => false, 'eventArchiveMaxAge' => null], 'False and null are intentional edits');
 
     $edge = settingsForm(2);
