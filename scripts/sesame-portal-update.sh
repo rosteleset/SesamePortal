@@ -14,7 +14,8 @@ Usage:
   sesame-portal-update [--repo owner/repo] [--ref main] [--install-link /opt/sesame-portal/current] [--state-dir /var/lib/sesame-portal] [--php-bin php]
 
 Downloads the selected GitHub ref, installs it as a new SesamePortal release,
-switches the current symlink atomically, runs migrations, and schedules php-fpm reload.
+runs migrations, then switches the current symlink without reloading PHP-FPM.
+Requires nginx to pass the resolved release path as SCRIPT_FILENAME ($realpath_root).
 USAGE
 }
 
@@ -72,58 +73,14 @@ if ! flock -n 9; then
 fi
 
 TMP_DIR="$(mktemp -d /tmp/sesame-portal-update.XXXXXX)"
-CURRENT_BACKUP=""
-PREVIOUS_TARGET=""
-LINK_CHANGED=0
-SUCCESS=0
-
+NEXT_LINK=""
 cleanup() {
-  local rc="$?"
-  if [[ "$SUCCESS" != "1" && "$LINK_CHANGED" == "1" ]]; then
-    set +e
-    if [[ -n "$PREVIOUS_TARGET" ]]; then
-      ln -sfn "$PREVIOUS_TARGET" "$INSTALL_LINK"
-    elif [[ -n "$CURRENT_BACKUP" && -e "$CURRENT_BACKUP" ]]; then
-      rm -rf "$INSTALL_LINK"
-      mv "$CURRENT_BACKUP" "$INSTALL_LINK"
-    fi
+  if [[ -n "$NEXT_LINK" ]]; then
+    rm -f -- "$NEXT_LINK"
   fi
   rm -rf "$TMP_DIR"
-  exit "$rc"
 }
 trap cleanup EXIT
-
-schedule_php_fpm_reload() {
-  local units=()
-  local unit
-  if ! command -v systemctl >/dev/null 2>&1; then
-    return
-  fi
-  while read -r unit; do
-    [[ -z "$unit" ]] && continue
-    units+=("$unit")
-  done < <(systemctl list-units --type=service --all 'php*-fpm.service' --no-legend 2>/dev/null | awk '{print $1}')
-
-  if [[ "${#units[@]}" -eq 0 ]]; then
-    return
-  fi
-
-  if command -v systemd-run >/dev/null 2>&1; then
-    if systemd-run \
-      --quiet \
-      --unit "sesame-portal-php-fpm-reload-${BUILD_TIME:-$(date -u +"%Y%m%dT%H%M%SZ")}-$$" \
-      --on-active=3s \
-      /bin/sh -c 'for unit do systemctl reload "$unit" >/dev/null 2>&1 || systemctl restart "$unit" >/dev/null 2>&1 || true; done' \
-      sesame-portal-php-fpm-reload "${units[@]}" >/dev/null 2>&1; then
-      echo "php_fpm_reload=scheduled"
-      return
-    fi
-  fi
-
-  nohup /bin/sh -c 'sleep 3; for unit do systemctl reload "$unit" >/dev/null 2>&1 || systemctl restart "$unit" >/dev/null 2>&1 || true; done' \
-    sesame-portal-php-fpm-reload "${units[@]}" >/dev/null 2>&1 &
-  echo "php_fpm_reload=scheduled"
-}
 
 curl_headers=(-H "Accept: application/vnd.github+json" -H "User-Agent: SesamePortal-Updater")
 if [[ -n "${SESAME_PORTAL_GITHUB_TOKEN:-${GITHUB_TOKEN:-}}" ]]; then
@@ -149,8 +106,8 @@ BUILD_ID="${SHA:0:12}-$BUILD_TIME"
 RELEASE_DIR="$RELEASES_DIR/$BUILD_ID"
 
 install -d -m 0755 "$INSTALL_PARENT" "$RELEASES_DIR" "$BACKUPS_DIR"
-rm -rf "$RELEASE_DIR"
-install -d -m 0755 "$RELEASE_DIR"
+# Never overwrite a release still in use, even on a same-second retry.
+mkdir -m 0755 "$RELEASE_DIR"
 
 ARCHIVE="$TMP_DIR/source.tar.gz"
 curl -fsSL --connect-timeout 5 --max-time 120 "${curl_headers[@]}" "https://github.com/$REPO/archive/$SHA.tar.gz" -o "$ARCHIVE"
@@ -186,40 +143,40 @@ cat > "$RELEASE_DIR/RELEASE.json" <<JSON
 }
 JSON
 
-if [[ -L "$INSTALL_LINK" ]]; then
-  PREVIOUS_TARGET="$(readlink -f "$INSTALL_LINK" || true)"
-else
-  if [[ -e "$INSTALL_LINK" ]]; then
-    CURRENT_BACKUP="$BACKUPS_DIR/current-prev-$BUILD_TIME"
-    rm -rf "$CURRENT_BACKUP"
-    mv "$INSTALL_LINK" "$CURRENT_BACKUP"
-  fi
-fi
-
-NEXT_LINK="$INSTALL_PARENT/.sesame-portal-current-next.$$"
-ln -sfn "$RELEASE_DIR" "$NEXT_LINK"
-mv -Tf "$NEXT_LINK" "$INSTALL_LINK"
-LINK_CHANGED=1
-
+chmod 0644 "$RELEASE_DIR/RELEASE.json"
+# Finish preparing the new release before any HTTP request can reach it.
 if id www-data >/dev/null 2>&1 && command -v sudo >/dev/null 2>&1; then
   sudo -u www-data \
     SESAME_PORTAL_STATE_DIR="$STATE_DIR" \
     SESAME_PORTAL_CONFIG="$STATE_DIR/config.php" \
-    "$PHP_BIN" "$INSTALL_LINK/bin/portal" migrate
+    "$PHP_BIN" "$RELEASE_DIR/bin/portal" migrate
 elif id www-data >/dev/null 2>&1 && command -v runuser >/dev/null 2>&1; then
   runuser -u www-data -- env \
     SESAME_PORTAL_STATE_DIR="$STATE_DIR" \
     SESAME_PORTAL_CONFIG="$STATE_DIR/config.php" \
-    "$PHP_BIN" "$INSTALL_LINK/bin/portal" migrate
+    "$PHP_BIN" "$RELEASE_DIR/bin/portal" migrate
 else
   SESAME_PORTAL_STATE_DIR="$STATE_DIR" \
     SESAME_PORTAL_CONFIG="$STATE_DIR/config.php" \
-    "$PHP_BIN" "$INSTALL_LINK/bin/portal" migrate
+    "$PHP_BIN" "$RELEASE_DIR/bin/portal" migrate
 fi
 
-schedule_php_fpm_reload
-
-SUCCESS=1
+# nginx passes the physical path to FPM. In-flight requests can continue
+# loading files from their original release after this atomic rename.
+NEXT_LINK="$INSTALL_PARENT/.sesame-portal-current-next.$$"
+ln -s "$RELEASE_DIR" "$NEXT_LINK"
+if [[ -e "$INSTALL_LINK" && ! -L "$INSTALL_LINK" ]]; then
+  # First update of a legacy installation using a directory instead of a link.
+  CURRENT_BACKUP="$BACKUPS_DIR/current-prev-$BUILD_TIME"
+  mv -T "$INSTALL_LINK" "$CURRENT_BACKUP"
+  if ! mv -Tf "$NEXT_LINK" "$INSTALL_LINK"; then
+    mv -T "$CURRENT_BACKUP" "$INSTALL_LINK"
+    exit 1
+  fi
+else
+  mv -Tf "$NEXT_LINK" "$INSTALL_LINK"
+fi
+NEXT_LINK=""
 echo "SesamePortal updated"
 echo "repo=$REPO"
 echo "ref=$REF"

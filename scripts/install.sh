@@ -144,7 +144,6 @@ rollback_on_error() {
       echo "nginx config failed after rollback; inspect $NGINX_AVAILABLE" >&2
     fi
   fi
-  reload_php_fpm
   rm -rf "$BACKUP_DIR"
   exit "$rc"
 }
@@ -181,17 +180,6 @@ detect_php_fpm_socket() {
     return
   fi
   echo "127.0.0.1:9000"
-}
-
-reload_php_fpm() {
-  local unit
-  if ! command -v systemctl >/dev/null 2>&1; then
-    return
-  fi
-  while read -r unit; do
-    [[ -z "$unit" ]] && continue
-    systemctl reload "$unit" || systemctl restart "$unit" || true
-  done < <(systemctl list-units --type=service --all 'php*-fpm.service' --no-legend 2>/dev/null | awk '{print $1}')
 }
 
 write_config() {
@@ -238,19 +226,21 @@ PHP
 copy_release() {
   local install_parent
   install_parent="$(dirname "$INSTALL_DIR")"
-  STAGING_DIR="$install_parent/.sesame-portal.staging.$$"
-  rm -rf "$STAGING_DIR"
-  install -d -m 0755 "$install_parent"
-  install -d -m 0755 "$STAGING_DIR"
+  install -d -m 0755 "$install_parent" "$install_parent/releases"
+  STAGING_DIR="$(mktemp -d "$install_parent/releases/install.XXXXXXXX")"
+  chmod 0755 "$STAGING_DIR"
   rsync -a --delete \
     --exclude '.git/' \
     --exclude 'var/' \
     "$SOURCE_DIR/" "$STAGING_DIR/"
   chmod +x "$STAGING_DIR/bin/portal" "$STAGING_DIR/scripts/install.sh" "$STAGING_DIR/scripts/package-release.sh"
-  rm -rf "$INSTALL_DIR"
-  mv "$STAGING_DIR" "$INSTALL_DIR"
+  local next_link="$install_parent/.sesame-portal-install-next.$$"
+  ln -s "$(realpath "$STAGING_DIR")" "$next_link"
+  if [[ -d "$INSTALL_DIR" && ! -L "$INSTALL_DIR" ]]; then
+    mv -T "$INSTALL_DIR" "$install_parent/releases/legacy-$$"
+  fi
+  mv -Tf "$next_link" "$INSTALL_DIR"
   STAGING_DIR=""
-  chmod +x "$INSTALL_DIR/bin/portal" "$INSTALL_DIR/scripts/install.sh" "$INSTALL_DIR/scripts/package-release.sh"
 }
 
 run_portal_cli() {
@@ -278,7 +268,7 @@ floor_plan_location() {
     location = /admin/floor-plans {
         client_max_body_size 25m;
         include fastcgi_params;
-        fastcgi_param SCRIPT_FILENAME $INSTALL_DIR/public/index.php;
+        fastcgi_param SCRIPT_FILENAME \$realpath_root/index.php;
         fastcgi_param HTTPS \$https if_not_empty;
         fastcgi_param PHP_VALUE "upload_max_filesize=24M\npost_max_size=25M";
         fastcgi_param SESAME_PORTAL_STATE_DIR "$STATE_DIR";
@@ -306,7 +296,7 @@ $(floor_plan_location "$fpm")
         include $RBT_ALLOW_FILE;
         client_max_body_size 4k;
         include fastcgi_params;
-        fastcgi_param SCRIPT_FILENAME $INSTALL_DIR/public/index.php;
+        fastcgi_param SCRIPT_FILENAME \$realpath_root/index.php;
         fastcgi_param SESAME_PORTAL_STATE_DIR "$STATE_DIR";
         fastcgi_param SESAME_PORTAL_CONFIG "$STATE_DIR/config.php";
         fastcgi_pass $fpm;
@@ -316,7 +306,7 @@ $(floor_plan_location "$fpm")
         # Query parameters contain playback tokens.
         access_log off;
         include fastcgi_params;
-        fastcgi_param SCRIPT_FILENAME $INSTALL_DIR/public/index.php;
+        fastcgi_param SCRIPT_FILENAME \$realpath_root/index.php;
         fastcgi_param SESAME_PORTAL_STATE_DIR "$STATE_DIR";
         fastcgi_param SESAME_PORTAL_CONFIG "$STATE_DIR/config.php";
         fastcgi_pass $fpm;
@@ -327,7 +317,9 @@ $(floor_plan_location "$fpm")
     }
 
     location ~ \.php$ {
-        include snippets/fastcgi-php.conf;
+        try_files \$fastcgi_script_name =404;
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME \$realpath_root\$fastcgi_script_name;
         fastcgi_pass $fpm;
         fastcgi_param SESAME_PORTAL_STATE_DIR "$STATE_DIR";
         fastcgi_param SESAME_PORTAL_CONFIG "$STATE_DIR/config.php";
@@ -365,7 +357,7 @@ $(floor_plan_location "$fpm")
         include $RBT_ALLOW_FILE;
         client_max_body_size 4k;
         include fastcgi_params;
-        fastcgi_param SCRIPT_FILENAME $INSTALL_DIR/public/index.php;
+        fastcgi_param SCRIPT_FILENAME \$realpath_root/index.php;
         fastcgi_param HTTPS on;
         fastcgi_param SESAME_PORTAL_STATE_DIR "$STATE_DIR";
         fastcgi_param SESAME_PORTAL_CONFIG "$STATE_DIR/config.php";
@@ -376,7 +368,7 @@ $(floor_plan_location "$fpm")
         # Query parameters contain playback tokens.
         access_log off;
         include fastcgi_params;
-        fastcgi_param SCRIPT_FILENAME $INSTALL_DIR/public/index.php;
+        fastcgi_param SCRIPT_FILENAME \$realpath_root/index.php;
         fastcgi_param HTTPS on;
         fastcgi_param SESAME_PORTAL_STATE_DIR "$STATE_DIR";
         fastcgi_param SESAME_PORTAL_CONFIG "$STATE_DIR/config.php";
@@ -388,7 +380,9 @@ $(floor_plan_location "$fpm")
     }
 
     location ~ \.php$ {
-        include snippets/fastcgi-php.conf;
+        try_files \$fastcgi_script_name =404;
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME \$realpath_root\$fastcgi_script_name;
         fastcgi_pass $fpm;
         fastcgi_param HTTPS on;
         fastcgi_param SESAME_PORTAL_STATE_DIR "$STATE_DIR";
@@ -459,7 +453,6 @@ main() {
     nginx -t
     systemctl reload nginx || systemctl restart nginx
   fi
-  reload_php_fpm
 
   cleanup_rollback
   local scheme="https"

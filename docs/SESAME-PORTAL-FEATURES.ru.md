@@ -407,7 +407,8 @@ MySQL или PostgreSQL через конфигурацию.
 Администратор может открыть `Настройки -> Обновления Portal`, проверить
 текущую версию и последний commit в GitHub, а затем запустить обновление из
 интерфейса. Обновление скачивает код из GitHub, устанавливает новый release,
-переключает `/opt/sesame-portal/current`, запускает миграции и планирует reload php-fpm.
+запускает миграции из нового каталога и переключает ссылку `/opt/sesame-portal/current`
+без reload PHP-FPM. Для существующих установок см. раздел об обновлении в README.ru.md.
 Операция логируется в журнал как `portal.update.start`,
 `portal.update.complete` или `portal.update.failed`.
 

@@ -241,7 +241,27 @@ sudo bash scripts/install.sh \
 
 The installer backs up the current release, nginx site, cron entry, config, and
 SQLite files before applying changes. If a step fails, it restores those files
-and reloads nginx/php-fpm when possible.
+and reloads nginx when possible.
+
+### Updates without PHP-FPM reloads
+
+On new installs nginx passes the physical release path to PHP-FPM. The updater
+runs migrations from the staged release before atomically replacing the
+`current` symlink. Keep migrations compatible with the previous release and
+leave its directory in place for requests already in progress.
+
+The UI does not replace the system updater or nginx site. For existing sites,
+back up both files and keep custom ports and TLS settings. In each Portal
+HTTP/HTTPS PHP location replace `include snippets/fastcgi-php.conf;` with
+`try_files $fastcgi_script_name =404;`, `include fastcgi_params;` and
+`fastcgi_param SCRIPT_FILENAME $realpath_root$fastcgi_script_name;`.
+Use `fastcgi_param SCRIPT_FILENAME $realpath_root/index.php;` for direct
+auth, RBT and floor plan routes. Ensure includes do not set a second
+`SCRIPT_FILENAME`. Run `sudo nginx -t`, then `sudo systemctl reload nginx`
+and verify login before installing the matching helper from a trusted release:
+`sudo install -m 0755 scripts/sesame-portal-update.sh /usr/local/sbin/sesame-portal-update`.
+If `current` is still a directory, schedule its one-time conversion to a symlink
+in a maintenance window.
 
 ## First Login
 

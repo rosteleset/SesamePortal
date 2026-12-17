@@ -109,7 +109,7 @@ location = /api/rbt/v1/secrets {
     deny all;
     client_max_body_size 4k;
     include fastcgi_params;
-    fastcgi_param SCRIPT_FILENAME /opt/sesame-portal/current/public/index.php;
+    fastcgi_param SCRIPT_FILENAME $realpath_root/index.php;
     fastcgi_param HTTPS on;
     fastcgi_param SESAME_PORTAL_STATE_DIR /var/lib/sesame-portal;
     fastcgi_param SESAME_PORTAL_CONFIG /var/lib/sesame-portal/config.php;
