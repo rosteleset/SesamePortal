@@ -45,8 +45,8 @@ switch from the language dropdown or with `?lang=<code>`.
 ## Local menu links and modules
 
 The [custom menu guide (Russian)](docs/custom-menu.ru.md) explains how to add
-a link with its own icon or embed a module that uses the portal menu and
-sign-in. Local files stay in the state directory across updates.
+a link with its own icon or embed a module with a PHP API, the portal menu
+and shared sign-in. Local files stay in the state directory across updates.
 
 ## Installed App and Remembered Login
 

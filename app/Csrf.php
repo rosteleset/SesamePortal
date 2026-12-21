@@ -20,6 +20,11 @@ final class Csrf
         return '<input type="hidden" name="csrf" value="' . Util::h(self::token()) . '">';
     }
 
+    public static function matches(mixed $value): bool
+    {
+        return is_string($value) && !empty($_SESSION['csrf']) && hash_equals($_SESSION['csrf'], $value);
+    }
+
     public static function verify(): void
     {
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
@@ -34,7 +39,7 @@ final class Csrf
         }
 
         Auth::start();
-        if (empty($_SESSION['csrf']) || !is_string($_POST['csrf'] ?? null) || !hash_equals($_SESSION['csrf'], $_POST['csrf'])) {
+        if (!self::matches($_POST['csrf'] ?? null)) {
             http_response_code(419);
             echo 'CSRF token mismatch';
             exit;

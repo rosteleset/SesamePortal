@@ -53,6 +53,8 @@ sudo install -d -o root -g www-data -m 0750 /var/lib/sesame-portal/custom/menu.d
 | `section` | `view` для группы «Просмотр» или `admin` для «Администрирования». | `admin` |
 | `adminOnly` | В группе `view` значение `true` скрывает ссылку от обычных пользователей. Группу `admin` всегда видят только администраторы. | В группе `view` ссылку видят все вошедшие пользователи |
 | `module` | Имя каталога встроенного модуля, например `reports` для `/reports/`. | Обычная ссылка |
+| `api` | `true` включает обработчик `api.php` для зарегистрированного модуля. | API выключен |
+| `mediaOrigin` | HTTPS-адрес источника видео и встроенного плеера, например `https://video.example.org:8443`. Ограничивает запросы и изображения страницы своим доменом, разрешает локальные изображения data и blob. | Без дополнительных ограничений для медиа |
 | `icon` | Имя файла с расширением, например `reports.svg` или `reports.png`. | Отображается только название |
 
 Для нескольких пунктов используйте отдельные файлы. В каждой группе портал
@@ -121,6 +123,7 @@ sudo install -o root -g www-data -m 0640 reports.svg 20-reports.json /var/lib/se
 └── modules/
     └── reports/
         ├── index.html
+        ├── api.php
         ├── style.css
         └── app.js
 ```
@@ -150,7 +153,100 @@ export function mount(root) {
 доступные PHP-FPM для чтения. Храните их отдельно от релиза вместе с
 настройками меню. При переносе копируйте весь каталог `custom/`.
 
-### Защита API и превью
+### PHP API модуля
+
+Чтобы добавить к разделу собственный API, создайте `api.php` рядом с
+`index.html`. Включите его в JSON пункта меню. Например, для отчётов
+файл `custom/menu.d/20-reports.json` может выглядеть так.
+
+```json
+{
+  "label": "Отчёты",
+  "module": "reports",
+  "href": "/reports/",
+  "section": "view",
+  "adminOnly": true,
+  "api": true,
+  "icon": "reports.svg"
+}
+```
+
+Запросы к `/reports/api` и `/reports/api/...` обрабатывает один файл
+`custom/modules/reports/api.php`. Отдельные настройки nginx, порт и
+перезагрузка службы для нового модуля не требуются. Если для этого адреса
+раньше использовали отдельный nginx `location`, при переходе удалите его
+и направляйте запросы в штатный `public/index.php`.
+
+**Устанавливайте только проверенный PHP-код.** Он выполняется с правами
+самого портала и имеет доступ к его данным. Файл храните вне web root.
+Под PHP-FPM каталоги `custom/`, `modules/`, `reports/` и файл `api.php`
+должны быть доступны рабочему процессу для чтения без права записи.
+Символические ссылки в этом пути запрещены. Для штатной установки подойдут
+владелец `root:www-data`, права `0750` для каталогов и `0640` для файлов.
+Храните данные, изменяемые модулем, отдельно от его кода.
+
+Файл возвращает функцию. Портал передаёт ей метод, путь внутри API и
+сведения о пользователе (`id`, `login`, `role`). Перед вызовом он проверяет
+сессию, ограничения доступа и `adminOnly`, затем снимает блокировку сессии.
+Проверку прав на конкретные камеры или записи выполняет модуль.
+
+```php
+<?php
+declare(strict_types=1);
+
+return static function (string $method, string $path, array $user): array {
+    if ($method === 'GET' && $path === '/') {
+        return ['login' => $user['login']];
+    }
+    if ($method === 'POST' && $path === '/preview') {
+        $body = json_decode(file_get_contents('php://input'), true);
+        $title = $body['title'] ?? null;
+        if (!is_string($title) || trim($title) === '') {
+            http_response_code(400);
+            return ['error' => 'missing_title'];
+        }
+        return ['title' => trim($title)];
+    }
+    http_response_code(404);
+    return ['error' => 'not_found'];
+};
+```
+
+Портал преобразует возвращённый массив в JSON. Для изображения задайте
+`header('Content-Type: image/jpeg')` и верните строку с байтами файла.
+Не используйте `echo` и `exit`. Для своего кода ответа вызовите
+`http_response_code()`. Допустимые символы в частях маршрута — латинские
+буквы, цифры, дефис и подчёркивание. Параметры запроса доступны в `$_GET`.
+
+Для чтения используйте `GET`. Изменения выполняйте только через `POST`
+с заголовком `X-CSRF-Token`. Страница портала уже содержит токен.
+Пример для `app.js` внутри `mount(root)` показан ниже.
+
+```js
+const response = await fetch('api/preview', {
+  method: 'POST',
+  headers: {
+    'Content-Type': 'application/json',
+    'X-CSRF-Token': window.SESAME_CSRF
+  },
+  body: JSON.stringify({title: 'За сегодня'})
+});
+if (response.status === 401) location.assign('/login');
+if (response.status === 419) location.reload();
+if (!response.ok) throw new Error('HTTP ' + response.status);
+const report = await response.json();
+```
+
+Без входа API возвращает `401`, без прав — `403`. Отсутствие регистрации,
+отключённый API или недоступный обработчик дают `404`. Остальные методы
+получают `405`, неверный CSRF-токен — `419`. При исключении из обработчика
+клиент получает `500` без внутренней диагностики. После выхода проверьте
+прямой запрос к API и к изображениям.
+
+### Отдельный сервис за nginx
+
+Этот вариант нужен, только если запросы к сервису принимает сам nginx.
+Для встроенного `api.php` достаточно настроек модуля выше.
 
 Страницу `/reports/` должен обрабатывать основной `public/index.php` портала.
 Для API и превью отдельного сервиса укажите в nginx `auth_request /_reports_access;`.
