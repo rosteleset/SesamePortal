@@ -9,6 +9,13 @@ trait LayoutUi
     private static function layout(string $title, callable $body, ?array $userOverride = [], string $bodyClass = '', bool $showChrome = true): void
     {
         $user = $userOverride === null ? null : Auth::user();
+        $isModule = $bodyClass === 'module-page';
+        $nonce = '';
+        if ($isModule) {
+            $nonce = base64_encode(random_bytes(18));
+            header("Content-Security-Policy: script-src 'self' 'nonce-$nonce'; base-uri 'none'; frame-ancestors 'self'; object-src 'none'; form-action 'self'");
+            header('Referrer-Policy: same-origin');
+        }
         echo '<!doctype html><html lang="' . Util::h(I18n::htmlLocale()) . '" dir="' . Util::h(I18n::dir()) . '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">';
         echo '<title>' . Util::h($title) . ' - SesamePortal</title>';
         echo '<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">';
@@ -21,10 +28,13 @@ trait LayoutUi
         if (str_starts_with(Util::path(), '/video-walls')) {
             echo '<link rel="stylesheet" href="' . Util::h(self::assetUrl('/assets/video-walls.css')) . '">';
         }
-        echo '<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">';
-        echo '<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">';
+        if (!$isModule) {
+            echo '<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">';
+            echo '<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">';
+        }
         echo '</head><body' . ($bodyClass !== '' ? ' class="' . Util::h($bodyClass) . '"' : '') . '>';
         if ($user && $showChrome) {
+            $customMenu = CustomMenu::items($user['role'], I18n::locale());
             echo '<div class="shell"><aside class="sidebar">';
             echo '<a class="brand-logo-link" href="/"><img class="brand-logo-full" src="/assets/logo-sesameportal-inverse.svg" alt="SesamePortal"></a>';
             echo '<div class="nav-section">' . Util::h(self::t('nav.section.view', 'Просмотр')) . '</div><nav class="nav">';
@@ -33,6 +43,7 @@ trait LayoutUi
             self::navLink('/video-walls', self::t('wall.title', 'Видеостены'), 'dashboard', str_starts_with(Util::path(), '/video-walls'));
             self::navLink('/viewer/map', self::t('nav.map', 'Карта'), 'map');
             self::navLink('/?filter=favorites', self::t('filter.favorites', 'Избранное'), 'star', ($_GET['filter'] ?? '') === 'favorites' && Util::path() === '/');
+            self::customNavLinks($customMenu['view']);
             self::navLink('/settings', self::t('settings.personalTitle', 'Личные настройки'), 'settings');
             echo '</nav>';
             if ($user['role'] === 'admin') {
@@ -44,19 +55,20 @@ trait LayoutUi
                 self::navLink('/admin/servers', self::t('nav.dvr', 'DVR'), 'server');
                 self::navLink('/admin/agents', self::t('nav.agents', 'Edge Agents'), 'agent');
                 self::navLink('/admin/audit', self::t('nav.audit', 'Журнал'), 'audit');
+                self::customNavLinks($customMenu['admin']);
                 self::navLink('/admin/settings', self::t('nav.settings', 'Настройки'), 'settings');
                 echo '</nav>';
             }
             echo '<div class="sidebar-foot">';
             self::pwaInstallControl();
-            echo I18n::languageLinks() . '<a class="logout-link" href="/logout">' . self::icon('logout') . self::t('nav.logout', 'Выход') . '</a></div></aside>';
+            echo I18n::languageLinks(!$isModule) . '<a class="logout-link" href="/logout">' . self::icon('logout') . self::t('nav.logout', 'Выход') . '</a></div></aside>';
             $initial = strtoupper(substr((string)$user['login'], 0, 1) ?: 'U');
             echo '<main class="main workspace"><div class="topbar"><div><h1>' . Util::h($title) . '</h1></div><div class="user">' . Util::h($initial) . '</div></div>';
             if (Util::path() === '/') {
                 self::pwaInstallSuggestion();
             }
             if ($user['role'] === 'admin') {
-                self::portalUpdateBanner();
+                self::portalUpdateBanner(!$isModule);
             }
             $body();
             echo '</main></div>';
@@ -68,8 +80,10 @@ trait LayoutUi
         if (!$user || $showChrome) {
             self::pwaInstallDialog();
         }
-        echo '<script>window.SESAME_I18N = ' . json_encode(I18n::js(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . '; window.SESAME_CSRF = ' . json_encode(Csrf::token(), JSON_UNESCAPED_SLASHES) . ';</script>';
-        echo '<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>';
+        echo '<script' . ($nonce ? ' nonce="' . $nonce . '"' : '') . '>window.SESAME_I18N = ' . json_encode(I18n::js(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . '; window.SESAME_CSRF = ' . json_encode(Csrf::token(), JSON_UNESCAPED_SLASHES) . ';</script>';
+        if (!$isModule) {
+            echo '<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>';
+        }
         if ($floorPlanPage) echo '<script src="' . Util::h(self::assetUrl('/assets/floor-plans.js')) . '"></script>';
         echo '<script src="' . Util::h(self::assetUrl('/assets/app.js')) . '"></script>';
         if (str_starts_with(Util::path(), '/video-walls')) {
@@ -152,10 +166,24 @@ trait LayoutUi
 
     private static function navLink(string $href, string $label, string $icon, ?bool $activeOverride = null): void
     {
+        self::navAnchor($href, $label, self::icon($icon), $activeOverride);
+    }
+
+    private static function customNavLinks(array $items): void
+    {
+        foreach ($items as $item) {
+            $image = $item['iconSrc'] === null ? ''
+                : '<img src="' . Util::h($item['iconSrc']) . '" width="18" height="18" alt="">';
+            self::navAnchor($item['href'], $item['label'], $image);
+        }
+    }
+
+    private static function navAnchor(string $href, string $label, string $iconHtml, ?bool $activeOverride = null): void
+    {
         $path = Util::path();
         $hrefPath = (string)(parse_url($href, PHP_URL_PATH) ?: '/');
         $active = $activeOverride ?? ($path === $hrefPath);
-        echo '<a class="' . ($active ? 'active' : '') . '" href="' . Util::h($href) . '">' . self::icon($icon) . '<span>' . Util::h($label) . '</span></a>';
+        echo '<a class="' . ($active ? 'active' : '') . '" href="' . Util::h($href) . '">' . $iconHtml . '<span>' . Util::h($label) . '</span></a>';
     }
 
     private static function icon(string $name): string

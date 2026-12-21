@@ -42,6 +42,12 @@ The UI supports the same language set as SesameDVR: `ru`, `en`, `de`, `fr`,
 language is configured with `locale` or `SESAME_PORTAL_LOCALE`; users can
 switch from the language dropdown or with `?lang=<code>`.
 
+## Local menu links and modules
+
+The [custom menu guide (Russian)](docs/custom-menu.ru.md) explains how to add
+a link with its own icon or embed a module that uses the portal menu and
+sign-in. Local files stay in the state directory across updates.
+
 ## Installed App and Remembered Login
 
 Install SesamePortal as a PWA to launch the same portal from a home-screen icon

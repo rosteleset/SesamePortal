@@ -33,6 +33,7 @@ final class App
     use ViewerPages;
     use AuthBackend;
     use LayoutUi;
+    use ModulePages;
     use GroupTreeUi;
     use ListQueries;
     use TablesUi;
@@ -61,6 +62,16 @@ final class App
         Auth::user();
         Csrf::verify();
         I18n::bootstrap();
+
+        if (str_starts_with($path, '/portal-modules/')) {
+            self::moduleAsset($path);
+            return;
+        }
+        if (preg_match('~^/([a-z][a-z0-9_-]{0,62})/$~D', $path, $match)
+            && is_dir(Config::stateDir() . '/custom/modules/' . $match[1])) {
+            self::modulePage($match[1]);
+            return;
+        }
 
         if ($path === '/api/portal/v1' || str_starts_with($path, '/api/portal/v1/')) {
             self::apiPortalV1();
