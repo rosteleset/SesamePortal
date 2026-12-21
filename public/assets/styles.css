@@ -216,6 +216,19 @@ code {
 .logout-link svg {
   fill: currentColor;
 }
+.nav a img {
+  flex-shrink: 0;
+  object-fit: contain;
+}
+@media (min-width: 981px) {
+  .sidebar { overflow-y: auto; }
+  .sidebar > * { flex-shrink: 0; }
+}
+@media (min-width: 641px) {
+  .nav a { min-height: 38px; height: auto; }
+  .nav a svg { flex-shrink: 0; }
+  .nav a span { overflow-wrap: anywhere; min-width: 0; }
+}
 .panel:not(.map-panel) {
   padding: 22px;
   margin-bottom: 16px;

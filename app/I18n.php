@@ -93,14 +93,15 @@ final class I18n
         ];
     }
 
-    public static function languageLinks(): string
+    public static function languageLinks(bool $inlineHandler = true): string
     {
         $current = self::locale();
         $path = Util::path();
         $params = $_GET;
         unset($params['lang']);
         $labelText = self::t('language.label', 'Язык');
-        $html = '<label class="locale-switch"><span class="sr-only">' . Util::h($labelText) . '</span><select name="lang" aria-label="' . Util::h($labelText) . '" onchange="if (this.value) window.location.href = this.value">';
+        $change = $inlineHandler ? ' onchange="if (this.value) window.location.href = this.value"' : '';
+        $html = '<label class="locale-switch"><span class="sr-only">' . Util::h($labelText) . '</span><select name="lang" aria-label="' . Util::h($labelText) . '"' . $change . '>';
         foreach (self::LOCALES as $locale => $meta) {
             $next = $params;
             $next['lang'] = $locale;

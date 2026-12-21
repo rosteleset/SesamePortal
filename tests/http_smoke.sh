@@ -959,6 +959,89 @@ test "$plain_settings_save_status" = "403"
 plain_refresh_after_denial="$(curl -fsS -b "$PLAIN_COOKIE_JAR" "http://127.0.0.1:$PORT/")"
 grep -F -q 'data-preview-refresh="60"' <<<"$plain_refresh_after_denial"
 grep -F -q 'href="/settings"' <<<"$plain_mosaic_page"
+
+# Site-local links are loaded on each request, with the same role boundaries as the sidebar.
+menu="$STATE_DIR/custom/menu.d"
+mkdir -p "$menu"
+printf '%s\n' '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path id="test-report" d="M1 1h14v14H1z"/></svg>' > "$menu/report.svg"
+report_icon="$(php -r 'echo base64_encode(file_get_contents($argv[1]));' "$menu/report.svg")"
+printf '%s\n' '{"label":{"ru":"Отчёты","en":"Reports"},"href":"/reports/","section":"view","adminOnly":true,"icon":"report.svg"}' > "$menu/20-reports.json"
+printf '%s\n' '{"label":"A & <B>","href":"/site/?a=1&b=2#map","section":"view"}' > "$menu/10-site.json"
+printf '%s\n' '{"label":"Operations","href":"/ops/","icon":"map"}' > "$menu/30-ops.json"
+cp "$menu/report.svg" "$STATE_DIR/custom/private.svg"
+ln -s ../private.svg "$menu/linked.svg"
+for icon in ../private.svg linked.svg https://example.org/test.svg missing.png; do
+  printf '{"label":"Plain link","href":"/plain/","icon":"%s"}\n' "$icon" > "$menu/${icon##*/}.json"
+done
+printf '%s\n' '{' > "$menu/broken.json"
+printf '%s\n' '{"label":"INVALID","href":"//example.org"}' > "$menu/network.json"
+printf '%s\n' '{"label":"INVALID","href":"/\\example.org"}' > "$menu/backslash.json"
+printf '%s\n' '{"label":"INVALID","href":"javascript:alert(1)"}' > "$menu/script.json"
+printf '%s\n' '{"label":"INVALID","href":"/hidden/","section":"view","adminOnly":"false"}' > "$menu/role.json"
+admin_menu="$(curl -fsS -b "$COOKIE_JAR" "http://127.0.0.1:$PORT/settings?lang=en")"
+[[ "$admin_menu" == *'href="/site/?a=1&amp;b=2#map"'*'<span>A &amp; &lt;B&gt;</span>'*'href="/reports/"'*'<span>Reports</span>'*'href="/settings"'*'href="/ops/"'*'href="/admin/settings"'* ]]
+[[ "$admin_menu" != *'INVALID'* ]]
+[[ "$admin_menu" == *'href="/reports/"><img src="data:image/svg+xml;base64,'"$report_icon"'"'* && "$admin_menu" != *'id="test-report"'* ]]
+[[ "$admin_menu" == *'href="/ops/"><span>Operations</span>'* && "$admin_menu" == *'href="/site/?a=1&amp;b=2#map"><span>'* ]]
+test "$(grep -oF 'href="/plain/"><span>Plain link</span>' <<<"$admin_menu" | wc -l)" -eq 4
+mv "$menu/report.svg" "$menu/report.svg.disabled"
+admin_ru="$(curl -fsS -b "$COOKIE_JAR" "http://127.0.0.1:$PORT/settings?lang=ru")"
+[[ "$admin_ru" == *'href="/reports/"><span>Отчёты</span>'* ]]
+mv "$menu/report.svg.disabled" "$menu/report.svg"
+user_menu="$(curl -fsS -b "$PLAIN_COOKIE_JAR" "http://127.0.0.1:$PORT/settings")"
+[[ "$user_menu" == *'href="/site/'* && "$user_menu" != *'href="/reports/"'* && "$user_menu" != *'href="/ops/"'* ]]
+[[ "$user_menu" != *"$report_icon"* ]]
+login_menu="$(curl -fsS "http://127.0.0.1:$PORT/login")"
+[[ "$login_menu" != *'href="/site/'* && "$login_menu" != *'href="/reports/"'* ]]
+
+# Local modules share one access policy across navigation, pages, assets and auth_request.
+module_dir="$STATE_DIR/custom/modules/reports"
+mkdir -p "$module_dir"
+echo '<div id="report-list">Module body</div>' > "$module_dir/index.html"
+echo 'export function mount(root) {}' > "$module_dir/app.js"
+echo ':host { display:block }' > "$module_dir/style.css"
+echo '{"label":"Reports","href":"/reports/","module":"reports","section":"view","adminOnly":true}' > "$menu/20-reports.json"
+module_status() {
+  curl -sS -b "$1" -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/$2"
+}
+module_auth() {
+  php -r '
+    $_SERVER["REMOTE_ADDR"]="127.0.0.1";
+    $_SERVER["SESAME_PORTAL_MODULE"]=$argv[1];
+    foreach(file($argv[2], FILE_IGNORE_NEW_LINES) as $line) {
+        $fields=explode("\t", $line);
+        if (($fields[5]??"")==="sesame_portal") $_COOKIE["sesame_portal"]=$fields[6];
+    }
+    register_shutdown_function(static function(){echo http_response_code();});
+    require getenv("ROOT")."/bin/portal-module-auth.php";
+  ' "$1" "$2"
+}
+module_page="$(curl -fsS -b "$COOKIE_JAR" "http://127.0.0.1:$PORT/reports/?page=3")"
+[[ "$module_page" == *'class="active" href="/reports/"'*'id="portal-module"'*'Module body'*'/assets/portal-module.js'* ]]
+test "$(module_status /dev/null reports/)" = 303
+test "$(module_status "$PLAIN_COOKIE_JAR" reports/)" = 403
+for asset in script style; do
+  test "$(module_status /dev/null portal-modules/reports/$asset)" = 401
+  test "$(module_status "$PLAIN_COOKIE_JAR" portal-modules/reports/$asset)" = 403
+  test "$(module_status "$COOKIE_JAR" portal-modules/reports/$asset)" = 200
+done
+test "$(module_status "$COOKIE_JAR" portal-modules/reports/index.html)" = 404
+test "$(module_auth reports /dev/null)" = 401
+test "$(module_auth reports "$PLAIN_COOKIE_JAR")" = 403
+test "$(module_auth reports "$COOKIE_JAR")" = 204
+test "$(module_auth unknown "$COOKIE_JAR")" = 403
+echo '{"label":"Duplicate","href":"/reports/","module":"reports","section":"view"}' > "$menu/duplicate.json"
+test "$(module_auth reports "$PLAIN_COOKIE_JAR")" = 403
+test "$(module_status "$COOKIE_JAR" reports/)" = 404
+mv "$menu/20-reports.json" "$menu/20-reports.disabled"
+test "$(module_status "$PLAIN_COOKIE_JAR" reports/)" = 200
+test "$(module_auth reports "$PLAIN_COOKIE_JAR")" = 204
+mv "$menu" "$STATE_DIR/menu-disabled"
+test "$(module_auth reports "$COOKIE_JAR")" = 403
+test "$(module_status "$COOKIE_JAR" reports/)" = 404
+without_menu="$(curl -fsS -b "$COOKIE_JAR" "http://127.0.0.1:$PORT/settings")"
+[[ "$without_menu" != *'href="/reports/"'* ]]
+
 anonymous_preferences_status="$(curl -sS -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/settings")"
 test "$anonymous_preferences_status" = "303"
 personal_settings="$(curl -fsS -b "$PLAIN_COOKIE_JAR" "http://127.0.0.1:$PORT/settings")"

@@ -412,7 +412,7 @@ trait SettingsPages
         echo '</select></label>';
     }
 
-    private static function portalUpdateBanner(): void
+    private static function portalUpdateBanner(bool $showInstall = true): void
     {
         $status = PortalUpdateService::cachedStatus();
         if (empty($status['updateAvailable'])) {
@@ -426,7 +426,8 @@ trait SettingsPages
         echo '<span>' . Util::h(self::t('settings.currentVersion', 'Текущая версия')) . ': ' . Util::h(self::portalUpdateVersionLabel($current)) . ' · ';
         echo Util::h(self::t('settings.githubVersion', 'Доступная версия на GitHub')) . ': ' . Util::h(self::portalUpdateVersionLabel($latest)) . '</span></div>';
         echo '<div class="portal-update-banner-actions">';
-        if ((bool)($status['toolInstalled'] ?? false)) {
+        // The inline confirmation is blocked on module pages. Keep the link to settings.
+        if ($showInstall && (bool)($status['toolInstalled'] ?? false)) {
             self::smallPost(
                 '/admin/settings',
                 ['action' => 'run_update'],
