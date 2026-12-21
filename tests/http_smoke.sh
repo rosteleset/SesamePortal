@@ -1030,15 +1030,73 @@ test "$(module_auth reports /dev/null)" = 401
 test "$(module_auth reports "$PLAIN_COOKIE_JAR")" = 403
 test "$(module_auth reports "$COOKIE_JAR")" = 204
 test "$(module_auth unknown "$COOKIE_JAR")" = 403
+# The only executable module file is a fixed, opt-in PHP entry point outside public/.
+cat > "$module_dir/api.php" <<'MODULE'
+<?php
+return static function (string $method, string $path, array $identity): array|string {
+    if (session_status() === PHP_SESSION_ACTIVE || array_keys($identity) !== ['id','login','role']) {
+        throw new RuntimeException('Session still locked or unexpected user data');
+    }
+    if ($path === '/broken') {
+        echo 'uncommitted output';
+        throw new RuntimeException('private error');
+    }
+    if ($path === '/preview/3') {
+        header('Content-Type: image/jpeg');
+        return "JPEG fixture";
+    }
+    return ['path' => $path, 'role' => $identity['role'], 'method' => $method];
+};
+MODULE
+test "$(module_status "$COOKIE_JAR" reports/api)" = 404
+echo '{"label":"Reports","href":"/reports/","module":"reports","section":"view","adminOnly":true,"api":true,"mediaOrigin":"https://video.example.org:8443"}' > "$menu/20-reports.json"
+test "$(module_status "$COOKIE_JAR" reports)" = 303
+test "$(module_status /dev/null reports/api)" = 401
+test "$(module_status "$PLAIN_COOKIE_JAR" reports/api/preview/3)" = 403
+test "$(module_status "$COOKIE_JAR" portal-modules/reports/api.php)" = 404
+api="http://127.0.0.1:$PORT/reports/api"
+curl -fsS -b "$COOKIE_JAR" -D "$STATE_DIR/module.headers" -o "$STATE_DIR/module-page" "http://127.0.0.1:$PORT/reports/"
+grep -Fq 'frame-src https://video.example.org:8443' "$STATE_DIR/module.headers"
+grep -Fq 'script-src' "$STATE_DIR/module.headers"
+api_csrf="$(sed -n 's/.*window.SESAME_CSRF = "\([^"]*\)";.*/\1/p' "$STATE_DIR/module-page" | head -n 1)"
+test -n "$api_csrf"
+curl -fsS -b "$COOKIE_JAR" -D "$STATE_DIR/api.headers" -o "$STATE_DIR/api.jpg" "$api/preview/3?t=42"
+grep -Fiq 'Cache-Control: private, no-store' "$STATE_DIR/api.headers"
+grep -Fiq 'Content-Type: image/jpeg' "$STATE_DIR/api.headers"
+test "$(cat "$STATE_DIR/api.jpg")" = 'JPEG fixture'
+api_status() {
+  curl -sS -b "$1" -o "$STATE_DIR/api.result" -w '%{http_code}' -X "$2" -H "X-CSRF-Token: $3" -H 'Content-Type: application/json' --data '{}' "$api/change"
+}
+test "$(api_status /dev/null POST '')" = 401
+test "$(api_status "$PLAIN_COOKIE_JAR" POST "$api_csrf")" = 403
+test "$(api_status "$COOKIE_JAR" DELETE "$api_csrf")" = 405
+test "$(api_status "$COOKIE_JAR" POST '')" = 419
+test "$(api_status "$COOKIE_JAR" POST wrong)" = 419
+test "$(api_status "$COOKIE_JAR" POST "$api_csrf")" = 200
+grep -Fq '"method":"POST"' "$STATE_DIR/api.result"
+grep -Fq '"role":"admin"' "$STATE_DIR/api.result"
+test "$(curl -sS -b "$COOKIE_JAR" "$api/broken")" = '{"error":"module_error"}'
+mv "$module_dir/api.php" "$STATE_DIR/handler.php"
+test "$(module_status "$COOKIE_JAR" reports/api)" = 404
+ln -s "$STATE_DIR/handler.php" "$module_dir/api.php"
+test "$(module_status "$COOKIE_JAR" reports/api)" = 404
+mv "$module_dir/api.php" "$STATE_DIR/link.disabled"
+mv "$STATE_DIR/handler.php" "$module_dir/api.php"
+echo '{"label":"Reports","href":"/reports/","module":"reports","section":"view","api":true}' > "$menu/20-reports.json"
+test "$(module_status "$PLAIN_COOKIE_JAR" reports/api)" = 200
+test "$(api_status "$PLAIN_COOKIE_JAR" POST "$api_csrf")" = 419
+echo '{"label":"Reports","href":"/reports/","module":"reports","section":"view","adminOnly":true,"api":true}' > "$menu/20-reports.json"
 echo '{"label":"Duplicate","href":"/reports/","module":"reports","section":"view"}' > "$menu/duplicate.json"
 test "$(module_auth reports "$PLAIN_COOKIE_JAR")" = 403
 test "$(module_status "$COOKIE_JAR" reports/)" = 404
+test "$(module_status "$COOKIE_JAR" reports/api)" = 404
 mv "$menu/20-reports.json" "$menu/20-reports.disabled"
 test "$(module_status "$PLAIN_COOKIE_JAR" reports/)" = 200
 test "$(module_auth reports "$PLAIN_COOKIE_JAR")" = 204
 mv "$menu" "$STATE_DIR/menu-disabled"
 test "$(module_auth reports "$COOKIE_JAR")" = 403
 test "$(module_status "$COOKIE_JAR" reports/)" = 404
+test "$(module_status "$COOKIE_JAR" reports/api)" = 404
 without_menu="$(curl -fsS -b "$COOKIE_JAR" "http://127.0.0.1:$PORT/settings")"
 [[ "$without_menu" != *'href="/reports/"'* ]]
 

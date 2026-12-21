@@ -53,6 +53,11 @@ final class App
             self::floorPlanTile();
             return;
         }
+        // The module API authenticates its own requests. Avoid schema work on each preview.
+        if (preg_match('~^/([a-z][a-z0-9_-]{0,62})/api(?:/([a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*))?/?$~D', $path, $match)) {
+            self::moduleApi($match[1], '/' . ($match[2] ?? ''));
+            return;
+        }
         DB::migrate();
         // Machine API: authenticate its Bearer credential, without browser session/CSRF.
         if ($path === RbtAuthBackend::REGISTRATION_PATH) {
@@ -63,6 +68,12 @@ final class App
         Csrf::verify();
         I18n::bootstrap();
 
+        if (preg_match('~^/([a-z][a-z0-9_-]{0,62})$~D', $path, $match)
+            && is_dir(Config::stateDir() . '/custom/modules/' . $match[1])
+            && CustomMenu::module($match[1])) {
+            $query = http_build_query($_GET);
+            Util::redirect($path . '/' . ($query === '' ? '' : '?' . $query));
+        }
         if (str_starts_with($path, '/portal-modules/')) {
             self::moduleAsset($path);
             return;

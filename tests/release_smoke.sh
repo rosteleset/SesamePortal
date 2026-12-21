@@ -67,7 +67,8 @@ php "$WORK/current/bin/portal" migrate
 php "$WORK/current/bin/portal" create-admin release-test release-test-password
 php "$WORK/current/bin/portal" backup "$WORK/before.json"
 mkdir -p "$SESAME_PORTAL_STATE_DIR/custom/menu.d" "$SESAME_PORTAL_STATE_DIR/custom/modules/ops"
-echo '{"label":"Operations","href":"/ops/","module":"ops","icon":"ops.png"}' > "$SESAME_PORTAL_STATE_DIR/custom/menu.d/10-ops.json"
+echo '{"label":"Operations","href":"/ops/","module":"ops","api":true,"icon":"ops.png"}' > "$SESAME_PORTAL_STATE_DIR/custom/menu.d/10-ops.json"
+echo '<?php return static fn() => ["ok" => true];' > "$SESAME_PORTAL_STATE_DIR/custom/modules/ops/api.php"
 echo '<p>Local module</p>' > "$SESAME_PORTAL_STATE_DIR/custom/modules/ops/index.html"
 cp "$RELEASE/public/assets/pwa/icon-180.png" "$SESAME_PORTAL_STATE_DIR/custom/menu.d/ops.png"
 
@@ -85,7 +86,7 @@ php -r '
     require $argv[1] . "/app/Portal.php";
     $items = \SesamePortal\CustomMenu::items("admin", "en");
     $module = \SesamePortal\CustomMenu::module("ops");
-    if (!$module || !$module["adminOnly"] || $module["href"] !== "/ops/") {
+    if (!$module || !$module["api"] || !is_readable(getenv("SESAME_PORTAL_STATE_DIR")."/custom/modules/ops/api.php") || !$module["adminOnly"] || $module["href"] !== "/ops/") {
         throw new RuntimeException("Local module access policy missing after release switch");
     }
     if (array_column($items["admin"], "href") !== ["/ops/"]) {

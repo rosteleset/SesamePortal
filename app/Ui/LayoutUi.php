@@ -13,7 +13,7 @@ trait LayoutUi
         $nonce = '';
         if ($isModule) {
             $nonce = base64_encode(random_bytes(18));
-            header("Content-Security-Policy: script-src 'self' 'nonce-$nonce'; base-uri 'none'; frame-ancestors 'self'; object-src 'none'; form-action 'self'");
+            header("Content-Security-Policy: script-src 'self' 'nonce-$nonce'; base-uri 'none'; frame-ancestors 'self'; object-src 'none'; form-action 'self'", false);
             header('Referrer-Policy: same-origin');
         }
         echo '<!doctype html><html lang="' . Util::h(I18n::htmlLocale()) . '" dir="' . Util::h(I18n::dir()) . '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">';

@@ -117,6 +117,8 @@ final class CustomMenu
             }
             $entries[$name] = [
                 'module' => $id, 'section' => $section, 'href' => $href,
+                'api' => $id !== null && ($entry['api'] ?? false) === true,
+                'mediaOrigin' => $entry['mediaOrigin'] ?? null,
                 'adminOnly' => $section === 'admin' || $adminOnly,
                 'label' => $label, 'icon' => $entry['icon'] ?? null,
             ];
