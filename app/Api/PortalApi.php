@@ -24,7 +24,6 @@ trait PortalApi
                         'cameras',
                         'favorites',
                         'video-walls',
-                        'agents',
                         'audit',
                     ],
                 ]),
@@ -36,7 +35,6 @@ trait PortalApi
                 'cameras' => self::apiCameras($parts),
                 'favorites' => self::apiFavorites($parts),
                 'video-walls' => self::apiVideoWalls($parts),
-                'agents' => self::apiAgents($parts),
                 'audit' => self::apiAudit($parts),
                 default => self::apiError(404, 'not_found', 'Unknown API endpoint'),
             };

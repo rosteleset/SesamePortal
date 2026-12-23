@@ -60,7 +60,7 @@ trait CameraImportPages
 
             if ($selectedServerId > 0 && !$available['ok']) {
                 echo '<div class="alert">' . self::t('cameras.importLoadFailed', 'Не удалось загрузить потоки с DVR') . '</div>';
-                self::technicalResult((string)($available['message'] ?? ''), self::t('agents.details', 'Технические детали'));
+                self::technicalResult((string)($available['message'] ?? ''), self::t('common.details', 'Технические детали'));
             } elseif ($selectedServerId > 0 && !$available['streams']) {
                 echo '<div class="camera-import-empty">' . self::t('cameras.importEmpty', 'На выбранном DVR нет потоков, отсутствующих в Portal') . '</div>';
             } elseif ($selectedServerId > 0) {
@@ -196,7 +196,7 @@ trait CameraImportPages
 
         try {
             $pdo->beginTransaction();
-            $insert = $pdo->prepare('INSERT INTO cameras(name, source_url, server_id, server_selection, latitude, longitude, direction_deg, view_angle_deg, retention_days, archive_enabled, webrtc_fast_start, event_archive_retention_enabled, event_archive_max_bytes, event_archive_max_duration, event_archive_max_age, timelapse_enabled, timelapse_frames_per_hour, timelapse_retention_days, timelapse_playback_fps, direct_archive_video_timeline_repair_mode, audio_codec, dvr_control_mode, agent_id, agent_camera_id, onvif_events_requested, watermark_enabled, watermark_intensity, blocked, dvr_stream_name, last_sync_at, last_sync_ok, last_sync_message, created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+            $insert = $pdo->prepare('INSERT INTO cameras(name, source_url, server_id, server_selection, latitude, longitude, direction_deg, view_angle_deg, retention_days, archive_enabled, webrtc_fast_start, event_archive_retention_enabled, event_archive_max_bytes, event_archive_max_duration, event_archive_max_age, timelapse_enabled, timelapse_frames_per_hour, timelapse_retention_days, timelapse_playback_fps, direct_archive_video_timeline_repair_mode, audio_codec, dvr_control_mode, watermark_enabled, watermark_intensity, blocked, dvr_stream_name, last_sync_at, last_sync_ok, last_sync_message, created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
             $exists = $pdo->prepare('SELECT 1 FROM cameras WHERE server_id = ? AND dvr_stream_name = ? LIMIT 1');
             $syncMessage = self::t('cameras.readOnlySyncSkipped', 'Read-only mode: DVR management skipped');
             foreach ($selected as $stream) {
@@ -229,9 +229,6 @@ trait CameraImportPages
                     self::cameraTimelineRepairMode($stream['directArchiveVideoTimelineRepairMode']),
                     self::cameraAudioCodec($stream['audioCodec']),
                     'read_only',
-                    null,
-                    null,
-                    0,
                     0,
                     16,
                     0,

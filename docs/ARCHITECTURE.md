@@ -16,7 +16,7 @@ explicit `require_once` calls, so production does not require Composer autoloadi
 | `app/I18n.php`, `app/PortalI18nCatalog.php`, `app/Util.php` | Translation catalog and shared utilities |
 | `app/Cli.php` | Migration, admin creation, token/secret rotation, backup and restore commands |
 | `app/App.php` | HTTP startup sequence and route dispatch |
-| `app/Api/` | Versioned API routing/validation and resource handlers for users, groups, cameras, DVR servers, agents, dashboard and audit |
+| `app/Api/` | Versioned API routing/validation and resource handlers for users, groups, cameras, DVR servers, dashboard and audit |
 | `app/Pages/` | Viewer, map, login, personal/admin settings and administration pages; camera import is separate from camera editing |
 | `app/AuthBackend.php` | Playback authorization protocol, request parsing, archive restrictions and capability responses |
 | `app/Ui/` | Page shell, navigation/icons, tables/pagination, forms and group-tree rendering |

@@ -45,14 +45,6 @@ final class DvrClient
             elseif ($field === 'retention_days') $value = (string)$value;
             $camera[$field] = $value;
         }
-        if (($camera['dvr_control_mode'] ?? '') === 'edge_agent' && is_array($stream['push'] ?? null)) {
-            foreach (['agent_id' => 'agentId', 'agent_camera_id' => 'agentCameraId', 'onvif_events_requested' => 'onvifEventsRequested'] as $field => $remote) {
-                if (array_key_exists($remote, $stream['push'])) {
-                    $camera[$field] = $field === 'onvif_events_requested'
-                        ? (int)(bool)$stream['push'][$remote] : $stream['push'][$remote];
-                }
-            }
-        }
         return ['ok' => true, 'camera' => $camera];
     }
 
@@ -126,21 +118,14 @@ final class DvrClient
         $new = self::editableCameraPayload($after);
         $patch = [];
         foreach ($new as $key => $value) {
-            if ($key === 'push' && is_array($value)) {
-                $changed = array_filter($value, static fn($v, $k): bool => !array_key_exists($k, $old['push'] ?? []) || $old['push'][$k] !== $v, ARRAY_FILTER_USE_BOTH);
-                if ($changed !== []) $patch[$key] = $changed;
-            } elseif (!array_key_exists($key, $old) || $old[$key] !== $value) {
+            if (!array_key_exists($key, $old) || $old[$key] !== $value) {
                 $patch[$key] = $value;
             }
         }
         if (($before['dvr_control_mode'] ?? 'managed') !== ($after['dvr_control_mode'] ?? 'managed')) {
-            $agent = ($after['dvr_control_mode'] ?? '') === 'edge_agent';
-            $patch['sourceType'] = $agent ? 'push' : 'direct';
-            $patch['source'] = $agent ? 'push://' . $after['dvr_stream_name'] : (string)$after['source_url'];
-            $patch['push'] = $agent ? array_merge($new['push'], [
-                'transport' => 'rtmp', 'publisherKind' => 'agent',
-                'streamName' => $after['dvr_stream_name'], 'requested' => true,
-            ]) : null;
+            $patch['sourceType'] = 'direct';
+            $patch['source'] = (string)$after['source_url'];
+            $patch['push'] = null;
         }
         return $patch;
     }
@@ -160,32 +145,18 @@ final class DvrClient
                 $patch[$remote] = $payload[$remote];
             }
         }
-        foreach (['agent_id' => 'agentId', 'agent_camera_id' => 'agentCameraId', 'onvif_events_requested' => 'onvifEventsRequested'] as $field => $remote) {
-            if (array_intersect([$field, $remote], array_keys($input)) && isset($payload['push'])) {
-                $patch['push'][$remote] = $payload['push'][$remote];
-            }
-        }
         return $patch;
     }
 
     private static function editableCameraPayload(array $camera): array
     {
-        $payload = array_merge([
+        return array_merge([
             'displayName' => trim((string)$camera['name']),
             'enabled' => (int)($camera['blocked'] ?? 0) === 0,
             'retentionDays' => (string)($camera['retention_days'] ?? ''),
             'archiveEnabled' => (int)($camera['archive_enabled'] ?? 1) === 1,
+            'source' => trim((string)($camera['source_url'] ?? '')),
         ], self::cameraDvrOptionsPayload($camera));
-        if (($camera['dvr_control_mode'] ?? '') === 'edge_agent') {
-            $payload['push'] = [
-                'agentId' => trim((string)($camera['agent_id'] ?? '')),
-                'agentCameraId' => trim((string)($camera['agent_camera_id'] ?? '')),
-                'onvifEventsRequested' => (int)($camera['onvif_events_requested'] ?? 0) === 1,
-            ];
-        } else {
-            $payload['source'] = trim((string)($camera['source_url'] ?? ''));
-        }
-        return $payload;
     }
 
     public static function syncCamera(int $cameraId, ?array $changes = null): array
@@ -201,7 +172,7 @@ final class DvrClient
         }
 
         $controlMode = (string)($camera['dvr_control_mode'] ?? 'managed');
-        if ($controlMode === 'read_only') {
+        if ($controlMode !== 'managed') {
             return self::storeCameraSync($cameraId, true, I18n::t('cameras.readOnlySyncSkipped', 'Read-only mode: DVR management skipped'));
         }
         if ($changes === []) {
@@ -220,63 +191,39 @@ final class DvrClient
             return self::storeCameraSync($cameraId, false, I18n::t('cameras.invalidStreamName', 'Technical stream name must start with a Latin letter or digit and can contain only Latin letters, digits, dot, hyphen, and underscore, up to 128 characters.'));
         }
 
-        if ($changes !== null) {
-            if ($controlMode === 'managed' && array_intersect(['source', 'sourceType', 'push'], array_keys($changes))) {
-                $existing = self::fetchStream($server, $token, $name);
-                if (is_array($existing) && self::streamUsesAgentPublisher($existing)) {
-                    return self::storeCameraSync($cameraId, false, I18n::t('cameras.agentOverwriteBlocked', 'This DVR stream is already managed by Edge Agent.'));
+        // An imported stream can already have a publisher on the DVR. Never replace
+        // its source on a mode change, a full sync or a failed lookup.
+        if ($changes === null || array_intersect(['source', 'sourceType', 'push'], array_keys($changes))) {
+            $existing = self::apiRequest((int)$camera['server_id'], 'GET', '/api/streams/' . rawurlencode($name), null, 8);
+            if ($existing['status'] !== 404) {
+                $stream = $existing['data'] ?? null;
+                if (!$existing['ok'] || !is_array($stream) || ($stream['name'] ?? null) !== $name) {
+                    return self::storeCameraSync($cameraId, false, I18n::t('cameras.settingsReloadRequired', 'Reload the camera settings before saving. No changes were saved.'));
+                }
+                if (self::hasDedicatedPublisher($stream)) {
+                    return self::storeCameraSync($cameraId, false, I18n::t('cameras.publisherProtected', 'This stream is configured on the DVR. Use read-only mode.'));
                 }
             }
+        }
+
+        if ($changes !== null) {
             $endpoint = rtrim($server['base_url'], '/') . '/api/streams/' . rawurlencode($name);
             $result = self::request('PUT', $endpoint, $token, $changes);
             // An existing stream disappearing is not permission to recreate it from stale settings.
             return self::storeCameraSync($cameraId, $result['status'] >= 200 && $result['status'] < 300, self::responseSummary($result, $endpoint));
         }
 
-        if ($controlMode === 'edge_agent') {
-            $agentId = trim((string)($camera['agent_id'] ?? ''));
-            $agentCameraId = trim((string)($camera['agent_camera_id'] ?? ''));
-            if ($name === '' || $agentId === '' || $agentCameraId === '') {
-                return self::storeCameraSync($cameraId, false, I18n::t('cameras.agentRequired', 'Edge-agent mode requires server, Agent ID, and Agent camera ID'));
-            }
-
-            $payload = [
-                'name' => $name,
-                'displayName' => $displayName,
-                'sourceType' => 'push',
-                'source' => 'push://' . $name,
-                'enabled' => ((int)$camera['blocked'] === 0),
-                'retentionDays' => $camera['retention_days'],
-                'archiveEnabled' => (int)($camera['archive_enabled'] ?? 1) === 1,
-                'authMode' => 'authBackend',
-                'push' => [
-                    'transport' => 'rtmp',
-                    'publisherKind' => 'agent',
-                    'streamName' => $name,
-                    'requested' => true,
-                    'agentId' => $agentId,
-                    'agentCameraId' => $agentCameraId,
-                    'onvifEventsRequested' => (int)($camera['onvif_events_requested'] ?? 0) === 1,
-                ],
-            ];
-        } else {
-            $existing = self::fetchStream($server, $token, $name);
-            if (is_array($existing) && self::streamUsesAgentPublisher($existing)) {
-                return self::storeCameraSync($cameraId, false, I18n::t('cameras.agentOverwriteBlocked', 'This DVR stream is already managed by Edge Agent. Switch the Portal camera to Edge Agent or read-only mode to avoid overwriting push configuration.'));
-            }
-
-            $payload = [
-                'name' => $name,
-                'displayName' => $displayName,
-                'sourceType' => 'direct',
-                'source' => $camera['source_url'],
-                'push' => null,
-                'enabled' => ((int)$camera['blocked'] === 0),
-                'retentionDays' => $camera['retention_days'],
-                'archiveEnabled' => (int)($camera['archive_enabled'] ?? 1) === 1,
-                'authMode' => 'authBackend',
-            ];
-        }
+        $payload = [
+            'name' => $name,
+            'displayName' => $displayName,
+            'sourceType' => 'direct',
+            'source' => $camera['source_url'],
+            'push' => null,
+            'enabled' => ((int)$camera['blocked'] === 0),
+            'retentionDays' => $camera['retention_days'],
+            'archiveEnabled' => (int)($camera['archive_enabled'] ?? 1) === 1,
+            'authMode' => 'authBackend',
+        ];
         $payload = array_merge($payload, self::cameraDvrOptionsPayload($camera));
 
         $base = rtrim($server['base_url'], '/');
@@ -460,85 +407,6 @@ final class DvrClient
         return self::apiRequest($serverId, 'GET', '/api/streams', null, 20);
     }
 
-    public static function listAgents(int $serverId): array
-    {
-        return self::apiRequest($serverId, 'GET', '/api/agents');
-    }
-
-    public static function createAgent(int $serverId, array $payload): array
-    {
-        return self::apiRequest($serverId, 'POST', '/api/agents', $payload);
-    }
-
-    public static function updateAgent(int $serverId, string $agentId, array $payload): array
-    {
-        return self::apiRequest($serverId, 'PATCH', '/api/agents/' . rawurlencode($agentId), $payload);
-    }
-
-    public static function deleteAgent(int $serverId, string $agentId): array
-    {
-        return self::apiRequest($serverId, 'DELETE', '/api/agents/' . rawurlencode($agentId));
-    }
-
-    public static function setAgentEnrollmentPassword(int $serverId, string $agentId, string $password): array
-    {
-        return self::apiRequest($serverId, 'POST', '/api/agents/' . rawurlencode($agentId) . '/enrollment-password', ['password' => $password]);
-    }
-
-    public static function revokeAgent(int $serverId, string $agentId): array
-    {
-        return self::apiRequest($serverId, 'POST', '/api/agents/' . rawurlencode($agentId) . '/revoke');
-    }
-
-    public static function rotateAgentSecret(int $serverId, string $agentId): array
-    {
-        return self::apiRequest($serverId, 'POST', '/api/agents/' . rawurlencode($agentId) . '/rotate-secret');
-    }
-
-    public static function agentCameras(int $serverId, string $agentId): array
-    {
-        return self::apiRequest($serverId, 'GET', '/api/agents/' . rawurlencode($agentId) . '/cameras');
-    }
-
-    public static function scanAgentCameras(int $serverId, string $agentId): array
-    {
-        return self::apiRequest($serverId, 'POST', '/api/agents/' . rawurlencode($agentId) . '/cameras/scan');
-    }
-
-    public static function agentDiagnostics(int $serverId, string $agentId): array
-    {
-        return self::apiRequest($serverId, 'POST', '/api/agents/' . rawurlencode($agentId) . '/diagnostics');
-    }
-
-    public static function agentCommands(int $serverId, string $agentId): array
-    {
-        return self::apiRequest($serverId, 'GET', '/api/agents/' . rawurlencode($agentId) . '/commands');
-    }
-
-    public static function agentCommand(int $serverId, string $agentId, string $command, array $payload, ?int $timeoutMs = null): array
-    {
-        $body = [
-            'command' => $command,
-            'payload' => $payload === [] ? new \stdClass() : $payload,
-        ];
-        if ($timeoutMs !== null && $timeoutMs > 0) {
-            $body['timeoutMs'] = $timeoutMs;
-        }
-        return self::apiRequest($serverId, 'POST', '/api/agents/' . rawurlencode($agentId) . '/commands', $body);
-    }
-
-    public static function agentLogs(int $serverId, string $agentId): array
-    {
-        return self::apiRequest($serverId, 'GET', '/api/agents/' . rawurlencode($agentId) . '/logs');
-    }
-
-    public static function agentSnapshot(int $serverId, string $agentId, string $cameraId, bool $fresh = false): array
-    {
-        $path = '/api/agents/' . rawurlencode($agentId) . '/cameras/' . rawurlencode($cameraId) . '/snapshot.jpg';
-        $path .= '?timeoutMs=2500' . ($fresh ? '&fresh=true' : '');
-        return self::apiRequest($serverId, 'GET', $path, null, 5, false);
-    }
-
     private static function managementTokenIssue(array $server, string $token): ?string
     {
         if ($token !== '') {
@@ -556,7 +424,7 @@ final class DvrClient
             : 'Management token is not configured';
     }
 
-    private static function apiRequest(int $serverId, string $method, string $path, ?array $payload = null, int $timeout = 12, bool $decodeJson = true): array
+    private static function apiRequest(int $serverId, string $method, string $path, ?array $payload = null, int $timeout = 12): array
     {
         $server = Repo::server($serverId);
         if (!$server || (int)$server['blocked'] === 1) {
@@ -582,28 +450,12 @@ final class DvrClient
             'ok' => $ok,
             'status' => (int)$result['status'],
             'message' => self::responseSummary($result, $endpoint),
-            'data' => $decodeJson ? self::jsonOrBody($result) : $result['body'],
+            'data' => self::jsonOrBody($result),
             'contentType' => (string)($result['content_type'] ?? ''),
         ];
     }
 
-    private static function fetchStream(array $server, string $token, string $name): ?array
-    {
-        if ($name === '') {
-            return null;
-        }
-
-        $endpoint = rtrim($server['base_url'], '/') . '/api/streams/' . rawurlencode($name);
-        $result = self::request('GET', $endpoint, $token, null, 8);
-        if ((int)$result['status'] < 200 || (int)$result['status'] >= 300) {
-            return null;
-        }
-
-        $decoded = json_decode((string)$result['body'], true);
-        return is_array($decoded) ? $decoded : null;
-    }
-
-    private static function streamUsesAgentPublisher(array $stream): bool
+    private static function hasDedicatedPublisher(array $stream): bool
     {
         $push = $stream['push'] ?? null;
         if (!is_array($push)) {

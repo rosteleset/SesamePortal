@@ -6,23 +6,6 @@ namespace SesamePortal;
 
 trait FormsUi
 {
-    private static function jsonDetailsPanel(string $title, mixed $data): void
-    {
-        $json = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
-        echo '<details class="panel json-details"><summary><span><strong>' . Util::h($title) . '</strong><small>' . self::t('agents.details', 'Технические детали') . '</small></span></summary><pre class="json-panel">' . Util::h($json === false ? '' : $json) . '</pre></details>';
-    }
-
-    private static function statusPill(string $status): string
-    {
-        $class = match ($status) {
-            'online' => 'success',
-            'disabled' => 'warn',
-            'offline' => 'danger',
-            default => 'info',
-        };
-        return '<span class="pill ' . $class . '">' . Util::h($status) . '</span>';
-    }
-
     private static function selectOption(string $value, string $label, string $selected): void
     {
         echo '<option value="' . Util::h($value) . '"' . ($selected === $value ? ' selected' : '') . '>' . Util::h($label) . '</option>';

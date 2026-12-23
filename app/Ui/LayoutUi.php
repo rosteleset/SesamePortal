@@ -53,7 +53,6 @@ trait LayoutUi
                 self::navLink('/admin/groups', self::t('nav.groups', 'Группы'), 'group');
                 self::navLink('/admin/cameras', self::t('nav.cameras', 'Камеры'), 'camera', str_starts_with(Util::path(), '/admin/cameras'));
                 self::navLink('/admin/servers', self::t('nav.dvr', 'DVR'), 'server');
-                self::navLink('/admin/agents', self::t('nav.agents', 'Edge Agents'), 'agent');
                 self::navLink('/admin/audit', self::t('nav.audit', 'Журнал'), 'audit');
                 self::customNavLinks($customMenu['admin']);
                 self::navLink('/admin/settings', self::t('nav.settings', 'Настройки'), 'settings');
@@ -201,7 +200,6 @@ trait LayoutUi
             'group' => '<path d="M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM17 12a3 3 0 1 0 0-6"/><path d="M2 21a7 7 0 0 1 14 0M14 20a5 5 0 0 1 8 0"/>',
             'camera' => '<path d="M4 7h11a3 3 0 0 1 3 3v7H4V7z"/><path d="m18 11 4-3v8l-4-3"/>',
             'server' => '<path d="M4 6h16v5H4zM4 13h16v5H4z"/><path d="M8 8h.01M8 15h.01"/>',
-            'agent' => '<path d="M12 3 4 7v10l8 4 8-4V7l-8-4z"/><path d="M8 9h8M8 13h8M10 17h4"/>',
             'audit' => '<path d="M6 3h12v18H6z"/><path d="M9 7h6M9 11h6M9 15h4"/>',
             'settings' => '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m19.4 15 .6 2.2-2 3.4-2.2-.6a8 8 0 0 1-1.9 1.1L13.3 23h-4l-.6-1.9A8 8 0 0 1 6.8 20l-2.2.6-2-3.4.6-2.2A8 8 0 0 1 2 13.2L0 12l2-1.2A8 8 0 0 1 3.2 9l-.6-2.2 2-3.4 2.2.6A8 8 0 0 1 8.7 2.9L9.3 1h4l.6 1.9A8 8 0 0 1 15.8 4l2.2-.6 2 3.4-.6 2.2a8 8 0 0 1 1.1 1.8L22 12l-1.5 1.2a8 8 0 0 1-1.1 1.8z"/>',
             'logout' => '<path d="M10 4H5v16h5"/><path d="M14 8l4 4-4 4M18 12H9"/>',
