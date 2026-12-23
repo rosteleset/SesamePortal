@@ -30,7 +30,7 @@ const assert = require('node:assert/strict');
                 && new URLSearchParams(r.postData()).get('server_id') === id, {timeout: 10000})),
             page.goto(base + '/admin/cameras?sort=name')
         ]);
-        const depths = page.locator('.table-cameras tbody tr td:nth-child(6)');
+        const depths = page.locator('.table-cameras tbody tr td:nth-child(4)');
         assert.deepEqual(await depths.allTextContents(), ['7d', '7d']);
         const name = page.locator('input[name="display_name"]'), query = page.locator('.camera-admin-filters input[name="q"]');
         await name.fill('Unsaved camera');

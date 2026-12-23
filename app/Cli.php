@@ -174,6 +174,13 @@ final class Cli
                     if (!is_array($row) || $row === []) {
                         continue;
                     }
+                    if ($table === 'cameras') {
+                        // Backups from older installations contain columns absent from a fresh database.
+                        unset($row['agent_id'], $row['agent_camera_id'], $row['onvif_events_requested']);
+                        if (($row['dvr_control_mode'] ?? '') === 'edge_agent') {
+                            $row['dvr_control_mode'] = 'read_only';
+                        }
+                    }
                     $columns = array_keys($row);
                     $placeholders = implode(', ', array_fill(0, count($columns), '?'));
                     $sql = 'INSERT INTO ' . $table . '(' . implode(', ', $columns) . ') VALUES(' . $placeholders . ')';

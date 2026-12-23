@@ -1179,25 +1179,18 @@
   function initCameraFormVisibility(root = document) {
     root.querySelectorAll("form").forEach((form) => {
       if (form.dataset.cameraFormVisibilityBound === "1") return;
-      const modeSelect = form.querySelector("[data-camera-mode-select]");
       const watermarkToggle = form.querySelector("[data-watermark-toggle]");
-      if (!modeSelect && !watermarkToggle) return;
+      if (!watermarkToggle) return;
       form.dataset.cameraFormVisibilityBound = "1";
 
       const sync = () => {
-        const agentVisible = modeSelect?.value === "edge_agent";
-        form.querySelectorAll("[data-camera-agent-field]").forEach((field) => {
-          field.hidden = !agentVisible;
-        });
-
-        const watermarkVisible = !!watermarkToggle?.checked;
+        const watermarkVisible = watermarkToggle.checked;
         form.querySelectorAll("[data-watermark-dependent]").forEach((field) => {
           field.hidden = !watermarkVisible;
         });
       };
 
-      modeSelect?.addEventListener("change", sync);
-      watermarkToggle?.addEventListener("change", sync);
+      watermarkToggle.addEventListener("change", sync);
       sync();
     });
   }

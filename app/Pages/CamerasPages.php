@@ -8,7 +8,7 @@ use PDO;
 
 trait CamerasPages
 {
-    private const CAMERA_LIST_COLUMNS = ['name', 'server_name', 'dvr_control_mode', 'agent_id', 'agent_camera_id', 'retention_days', 'archive_enabled', 'last_sync_message'];
+    private const CAMERA_LIST_COLUMNS = ['name', 'server_name', 'dvr_control_mode', 'retention_days', 'archive_enabled', 'last_sync_message'];
 
     private static function cameraGroups(): array
     {
@@ -79,11 +79,9 @@ trait CamerasPages
                 $editToken = (string)Util::post('camera_edit_token');
                 $snapshot = self::cameraEditSnapshot($current, $editToken);
                 $selection = Util::post('server_selection') === 'auto' ? 'auto' : 'manual';
-                $controlMode = self::cameraControlMode(Util::post('dvr_control_mode'));
+                $controlMode = self::cameraControlMode(Util::post('dvr_control_mode', $current['dvr_control_mode'] ?? 'managed'));
                 $serverId = (int)Util::post('server_id', 0) ?: null;
-                if ($controlMode === 'edge_agent') {
-                    $selection = 'manual';
-                } elseif (!$serverId) {
+                if (!$serverId) {
                     $selection = 'auto';
                 }
                 if ($selection === 'auto' && !$serverId) {
@@ -97,16 +95,14 @@ trait CamerasPages
                     ],
                     $current
                 );
-                $agentId = trim((string)Util::post('agent_id'));
-                $agentCameraId = trim((string)Util::post('agent_camera_id'));
-                if ($name === '' || $stream === '') {
+                if ($controlMode === null) {
+                    $message = self::t('cameras.settingsReloadRequired', 'Reload the camera settings before saving. No changes were saved.');
+                } elseif ($name === '' || $stream === '') {
                     $message = I18n::t('cameras.nameOrStreamRequired', 'Stream title or technical stream name is required');
                 } elseif (!Util::isDvrStreamName($stream)) {
                     $message = I18n::t('cameras.invalidStreamName', 'Technical stream name must start with a Latin letter or digit and can contain only Latin letters, digits, dot, hyphen, and underscore, up to 128 characters.');
                 } elseif ($controlMode === 'managed' && $sourceUrl === '') {
                     $message = I18n::t('cameras.sourceRequired', 'Source URL is required for full DVR management mode');
-                } elseif ($controlMode === 'edge_agent' && (!$serverId || $agentId === '' || $agentCameraId === '')) {
-                    $message = I18n::t('cameras.agentRequired', 'Edge-agent mode requires server, Agent ID, and Agent camera ID');
                 } elseif ($id > 0 && $controlMode !== 'read_only' && empty($snapshot['loaded'])) {
                     $message = self::t('cameras.settingsReloadRequired', 'Reload the camera settings before saving. No changes were saved.');
                 } else {
@@ -146,9 +142,6 @@ trait CamerasPages
                         self::cameraTimelineRepairMode(Util::post('direct_archive_video_timeline_repair_mode')),
                         self::cameraAudioCodec(Util::post('audio_codec', 'copy')),
                         $controlMode,
-                        $agentId !== '' ? $agentId : null,
-                        $agentCameraId !== '' ? $agentCameraId : null,
-                        Util::checkbox('onvif_events_requested'),
                         Util::checkbox('watermark_enabled'),
                         self::watermarkIntensity(Util::post('watermark_intensity', 16)),
                         Util::checkbox('blocked'),
@@ -158,10 +151,10 @@ trait CamerasPages
                         if ($id > 0) {
                             $resetObserved = (int)$current['server_id'] !== (int)$serverId || $current['dvr_stream_name'] !== $stream
                                 ? ', dvr_retention_days=NULL, dvr_archive_enabled=NULL' : '';
-                            $pdo->prepare('UPDATE cameras SET name=?, source_url=?, server_id=?, server_selection=?, latitude=?, longitude=?, direction_deg=?, view_angle_deg=?, retention_days=?, archive_enabled=?, webrtc_fast_start=?, event_archive_retention_enabled=?, event_archive_max_bytes=?, event_archive_max_duration=?, event_archive_max_age=?, timelapse_enabled=?, timelapse_frames_per_hour=?, timelapse_retention_days=?, timelapse_playback_fps=?, direct_archive_video_timeline_repair_mode=?, audio_codec=?, dvr_control_mode=?, agent_id=?, agent_camera_id=?, onvif_events_requested=?, watermark_enabled=?, watermark_intensity=?, blocked=?, dvr_stream_name=?, updated_at=?' . $resetObserved . ' WHERE id=?')
+                            $pdo->prepare('UPDATE cameras SET name=?, source_url=?, server_id=?, server_selection=?, latitude=?, longitude=?, direction_deg=?, view_angle_deg=?, retention_days=?, archive_enabled=?, webrtc_fast_start=?, event_archive_retention_enabled=?, event_archive_max_bytes=?, event_archive_max_duration=?, event_archive_max_age=?, timelapse_enabled=?, timelapse_frames_per_hour=?, timelapse_retention_days=?, timelapse_playback_fps=?, direct_archive_video_timeline_repair_mode=?, audio_codec=?, dvr_control_mode=?, watermark_enabled=?, watermark_intensity=?, blocked=?, dvr_stream_name=?, updated_at=?' . $resetObserved . ' WHERE id=?')
                                 ->execute([...$values, Util::now(), $id]);
                         } else {
-                            $pdo->prepare('INSERT INTO cameras(name, source_url, server_id, server_selection, latitude, longitude, direction_deg, view_angle_deg, retention_days, archive_enabled, webrtc_fast_start, event_archive_retention_enabled, event_archive_max_bytes, event_archive_max_duration, event_archive_max_age, timelapse_enabled, timelapse_frames_per_hour, timelapse_retention_days, timelapse_playback_fps, direct_archive_video_timeline_repair_mode, audio_codec, dvr_control_mode, agent_id, agent_camera_id, onvif_events_requested, watermark_enabled, watermark_intensity, blocked, dvr_stream_name, created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+                            $pdo->prepare('INSERT INTO cameras(name, source_url, server_id, server_selection, latitude, longitude, direction_deg, view_angle_deg, retention_days, archive_enabled, webrtc_fast_start, event_archive_retention_enabled, event_archive_max_bytes, event_archive_max_duration, event_archive_max_age, timelapse_enabled, timelapse_frames_per_hour, timelapse_retention_days, timelapse_playback_fps, direct_archive_video_timeline_repair_mode, audio_codec, dvr_control_mode, watermark_enabled, watermark_intensity, blocked, dvr_stream_name, created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
                                 ->execute([...$values, Util::now(), Util::now()]);
                             $id = DB::lastInsertId('cameras');
                         }
@@ -266,10 +259,8 @@ trait CamerasPages
                 echo '<input type="hidden" name="camera_edit_token" value="' . Util::h($editToken) . '">';
             }
             echo '<label>' . self::t('cameras.displayName', 'Название потока') . '<input name="display_name" value="' . Util::h($form['name'] ?? '') . '"></label>';
-            $edgeAgentMode = ($form['dvr_control_mode'] ?? 'managed') === 'edge_agent';
-            echo '<label>' . self::t('cameras.mode', 'Режим камеры') . '<select name="dvr_control_mode" data-camera-mode-select>';
+            echo '<label>' . self::t('cameras.mode', 'Режим камеры') . '<select name="dvr_control_mode">';
             echo '<option value="managed" ' . (($form['dvr_control_mode'] ?? 'managed') === 'managed' ? 'selected' : '') . '>' . self::t('cameras.modeManaged', 'Полное управление на DVR') . '</option>';
-            echo '<option value="edge_agent" ' . (($form['dvr_control_mode'] ?? '') === 'edge_agent' ? 'selected' : '') . '>' . self::t('cameras.modeEdgeAgent', 'Edge Agent push stream') . '</option>';
             echo '<option value="read_only" ' . (($form['dvr_control_mode'] ?? '') === 'read_only' ? 'selected' : '') . '>' . self::t('cameras.modeReadOnly', 'Read-only поток с DVR') . '</option></select></label>';
             echo '<label>' . self::t('cameras.sourceUrl', 'URL источника') . '<input name="source_url" value="' . Util::h($form['source_url'] ?? '') . '"></label>';
             echo '<label>' . self::t('cameras.server', 'Сервер') . '<select name="server_id"><option value="">' . self::t('cameras.serverAutoNone', 'Авто/не выбран') . '</option>';
@@ -280,8 +271,6 @@ trait CamerasPages
             echo '<label>' . self::t('cameras.serverSelection', 'Выбор сервера') . '<select name="server_selection"><option value="manual">' . self::t('cameras.selectionManual', 'конкретный') . '</option><option value="auto" ' . (($form['server_selection'] ?? '') === 'auto' ? 'selected' : '') . '>' . self::t('cameras.selectionAuto', 'автоматический случайный') . '</option></select></label>';
             $streamNameHint = self::t('cameras.streamNameHint', 'Starts with A-Z, a-z, or 0-9; then A-Z, a-z, 0-9, dot, hyphen, and underscore are allowed. Leave empty to generate it.');
             echo '<label>' . self::t('cameras.streamName', 'Техническое имя потока') . '<input name="dvr_stream_name" value="' . Util::h($form['dvr_stream_name'] ?? '') . '" maxlength="' . Util::DVR_STREAM_NAME_MAX_BYTES . '" pattern="' . Util::DVR_STREAM_NAME_HTML_PATTERN . '" placeholder="domofon-g-sukhum-ul-kiaraz-9-p1" autocomplete="off" autocapitalize="none" spellcheck="false" title="' . Util::h($streamNameHint) . '"></label>';
-            echo '<div class="form-row" data-camera-agent-field' . ($edgeAgentMode ? '' : ' hidden') . '><label>' . self::t('cameras.agentId', 'Agent ID') . '<input name="agent_id" value="' . Util::h($form['agent_id'] ?? '') . '"></label><label>' . self::t('cameras.agentCameraId', 'Agent camera ID') . '<input name="agent_camera_id" value="' . Util::h($form['agent_camera_id'] ?? '') . '"></label></div>';
-            echo '<label class="check" data-camera-agent-field' . ($edgeAgentMode ? '' : ' hidden') . '><input type="checkbox" name="onvif_events_requested" ' . (!empty($form['onvif_events_requested']) ? 'checked' : '') . '> ' . self::t('cameras.onvifEvents', 'Запускать ONVIF events через агента') . '</label>';
             $watermarkEnabled = !empty($form['watermark_enabled']);
             echo '<div class="form-row"><label class="check"><input type="checkbox" name="watermark_enabled" data-watermark-toggle ' . ($watermarkEnabled ? 'checked' : '') . '> ' . self::t('cameras.watermarkEnabled', 'Показывать водяной знак с логином в плеере') . '</label>';
             echo '<label data-watermark-dependent' . ($watermarkEnabled ? '' : ' hidden') . '>' . self::t('cameras.watermarkIntensity', 'Интенсивность водяного знака, %') . '<input name="watermark_intensity" type="number" min="1" max="100" value="' . Util::h(self::watermarkIntensity($form['watermark_intensity'] ?? 16)) . '"></label></div>';
@@ -406,7 +395,7 @@ trait CamerasPages
         $join = ' LEFT JOIN dvr_servers s ON s.id = c.server_id';
 
         if ($filters['q'] !== '') {
-            $columns = ['c.name', 'c.source_url', 'c.dvr_stream_name', 'c.dvr_control_mode', 'c.agent_id', 'c.agent_camera_id', 's.name', 'c.last_sync_message'];
+            $columns = ['c.name', 'c.source_url', 'c.dvr_stream_name', 'c.dvr_control_mode', 's.name', 'c.last_sync_message'];
             $where[] = '(' . implode(' OR ', array_map([DB::class, 'caseInsensitiveLike'], $columns)) . ')';
             array_push($params, ...array_fill(0, count($columns), '%' . $filters['q'] . '%'));
         }
@@ -480,7 +469,7 @@ trait CamerasPages
         }
 
         $mode = (string)($_GET['mode'] ?? '');
-        if (!in_array($mode, ['managed', 'edge_agent', 'read_only'], true)) {
+        if (!in_array($mode, ['managed', 'read_only'], true)) {
             $mode = '';
         }
 
@@ -564,7 +553,6 @@ trait CamerasPages
         echo '<select name="mode" aria-label="' . Util::h(self::t('cameras.mode', 'Режим камеры')) . '">';
         self::selectOption('', self::t('cameraFilter.allModes', 'Все режимы'), (string)($pager['mode'] ?? ''));
         self::selectOption('managed', self::t('cameras.modeManaged', 'Полное управление на DVR'), (string)($pager['mode'] ?? ''));
-        self::selectOption('edge_agent', self::t('cameras.modeEdgeAgent', 'Edge Agent push stream'), (string)($pager['mode'] ?? ''));
         self::selectOption('read_only', self::t('cameras.modeReadOnly', 'Read-only поток с DVR'), (string)($pager['mode'] ?? ''));
         echo '</select>';
         echo '<select name="archive" aria-label="' . Util::h(self::t('cameras.archiveEnabled', 'Пишет архив')) . '">';

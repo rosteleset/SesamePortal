@@ -63,7 +63,7 @@ Cache-Control: no-store
 `admin`:
 
 - видит все камеры и все группы;
-- управляет пользователями, группами, DVR-серверами, камерами и edge agents;
+- управляет пользователями, группами, DVR-серверами и камерами;
 - имеет доступ ко всем административным JSON endpoints.
 
 `user`:
@@ -445,7 +445,7 @@ Content-Type: application/json
 ### /api/portal/v1/servers
 
 Admin only. Управление SesameDVR-серверами, которые Portal использует для
-preview/playback/sync/agents.
+preview/playback/sync.
 
 | Method | Endpoint | Описание |
 | --- | --- | --- |
@@ -578,23 +578,27 @@ SesameDVR при `sync=true`:
 | `directArchiveVideoTimelineRepairMode` | `direct_archive_video_timeline_repair_mode` | `auto`, `always`, `off` или `null` для стандартного поведения DVR. |
 | `audioCodec` | `audio_codec` | `copy` для копирования исходного audio или `aac` для транскодирования AAC. |
 
-Для Edge Agent камеры:
+Для уже настроенного на DVR потока передайте `dvrControlMode: "read_only"`,
+идентификатор сервера и точное имя потока. Портал сохранит карточку камеры
+и не изменит источник на сервере.
 
 ```json
 {
-  "displayName": "Edge cam 1",
+  "displayName": "Склад",
   "serverId": 1,
-  "dvrControlMode": "edge_agent",
-  "dvrStreamName": "edge-cam-1",
-  "agentId": "agent-office",
-  "agentCameraId": "cam-1",
-  "onvifEventsRequested": true
+  "dvrControlMode": "read_only",
+  "dvrStreamName": "warehouse-01"
 }
 ```
 
+Для создания или настройки потока через Portal используйте `managed`
+с полем `sourceUrl`. При передаче неподдерживаемого режима запрос
+отклоняется с `422 validation_failed`.
+
 `sync=false` или `skipSync=true` сохраняет камеру без немедленного DVR sync.
-`DELETE /cameras/{id-or-name}?purge=true` дополнительно вызывает SesameDVR
-`DELETE /api/streams/<name>?purge=true`.
+Для камеры `managed` запрос `DELETE /cameras/{id-or-name}?purge=true`
+дополнительно вызывает `DELETE /api/streams/<name>?purge=true` на DVR.
+В режиме `read_only` удаление потока с DVR через Portal недоступно.
 
 ### /api/portal/v1/favorites
 
@@ -605,53 +609,6 @@ SesameDVR при `sync=true`:
 | `GET` | `/favorites` | Список избранных доступных камер. |
 | `PUT`/`POST` | `/favorites/{cameraId}` | Добавить камеру в избранное. |
 | `DELETE` | `/favorites/{cameraId}` | Удалить камеру из избранного. |
-
-### /api/portal/v1/agents
-
-Admin only. Portal не хранит agents локально: эти endpoints проксируют
-management API выбранного SesameDVR-сервера. Во всех запросах нужен
-`serverId`/`server_id` в query или JSON body.
-
-| Method | Endpoint | SesameDVR call |
-| --- | --- | --- |
-| `GET` | `/agents?serverId=1` | `GET /api/agents` |
-| `POST` | `/agents` | `POST /api/agents` |
-| `GET` | `/agents/{id}` | cameras + commands + logs выбранного агента |
-| `PATCH`/`PUT` | `/agents/{id}` | `PATCH /api/agents/{id}` |
-| `DELETE` | `/agents/{id}` | `DELETE /api/agents/{id}` |
-| `POST` | `/agents/{id}/enrollment-password` | `POST /api/agents/{id}/enrollment-password` |
-| `POST` | `/agents/{id}/revoke` | `POST /api/agents/{id}/revoke` |
-| `POST` | `/agents/{id}/rotate-secret` | `POST /api/agents/{id}/rotate-secret` |
-| `GET` | `/agents/{id}/cameras` | `GET /api/agents/{id}/cameras` |
-| `POST` | `/agents/{id}/cameras/scan` | `POST /api/agents/{id}/cameras/scan` |
-| `POST` | `/agents/{id}/diagnostics` | `POST /api/agents/{id}/diagnostics` |
-| `GET` | `/agents/{id}/commands` | `GET /api/agents/{id}/commands` |
-| `POST` | `/agents/{id}/commands` | `POST /api/agents/{id}/commands` |
-| `GET` | `/agents/{id}/logs` | `GET /api/agents/{id}/logs` |
-
-Payload создания агента:
-
-```json
-{
-  "serverId": 1,
-  "id": "agent-office",
-  "name": "Office agent",
-  "enabled": true,
-  "capabilities": ["rtmp_push", "onvif_events"],
-  "password": "enrollment-password"
-}
-```
-
-Payload команды:
-
-```json
-{
-  "serverId": 1,
-  "command": "test_camera",
-  "payload": { "agentCameraId": "cam-1" },
-  "timeoutMs": 30000
-}
-```
 
 ### GET /api/portal/v1/audit
 
@@ -828,8 +785,7 @@ curl 'https://portal.example.com/api/sesamedvr/auth?uri=/camera-1/embed.html?tok
 
 ## Outbound SesameDVR API calls
 
-Следующие endpoints не являются endpoints SesamePortal. Это management API
-SesameDVR, которое Portal вызывает на настроенных DVR-серверах:
+Portal использует следующие методы API управления SesameDVR.
 
 - `GET /api/system/version`;
 - `GET /api/system/status`;
@@ -837,21 +793,7 @@ SesameDVR, которое Portal вызывает на настроенных DV
 - `GET /api/streams/<name>`;
 - `POST /api/streams`;
 - `PUT /api/streams/<name>`;
-- `DELETE /api/streams/<name>?purge=true`;
-- `GET /api/agents`;
-- `POST /api/agents`;
-- `PATCH /api/agents/<id>`;
-- `DELETE /api/agents/<id>`;
-- `POST /api/agents/<id>/enrollment-password`;
-- `POST /api/agents/<id>/revoke`;
-- `POST /api/agents/<id>/rotate-secret`;
-- `GET /api/agents/<id>/cameras`;
-- `POST /api/agents/<id>/cameras/scan`;
-- `GET /api/agents/<id>/cameras/<camera_id>/snapshot.jpg`;
-- `POST /api/agents/<id>/diagnostics`;
-- `GET /api/agents/<id>/commands`;
-- `POST /api/agents/<id>/commands`;
-- `GET /api/agents/<id>/logs`.
+- `DELETE /api/streams/<name>?purge=true`.
 
 Portal передаёт management token в header:
 

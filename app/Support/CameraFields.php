@@ -31,10 +31,10 @@ trait CameraFields
         return [(int)$camera['id'], (int)$camera['server_id'], $camera['dvr_stream_name'], $camera['dvr_control_mode']];
     }
 
-    private static function cameraControlMode(mixed $value): string
+    private static function cameraControlMode(mixed $value): ?string
     {
         $mode = trim((string)$value);
-        return in_array($mode, ['managed', 'edge_agent', 'read_only'], true) ? $mode : 'managed';
+        return in_array($mode, ['managed', 'read_only'], true) ? $mode : null;
     }
 
     private static function cameraTimelineRepairMode(mixed $value): ?string
@@ -161,10 +161,10 @@ trait CameraFields
             'dvr_stream_name' => $_GET['stream'] ?? $_GET['dvr_stream_name'] ?? $_GET['dvrStreamName'] ?? '',
         ], null);
         $serverId = (int)($_GET['server_id'] ?? 0) ?: '';
-        $controlMode = self::cameraControlMode($_GET['mode'] ?? $_GET['dvr_control_mode'] ?? 'managed');
-        $serverSelection = $controlMode === 'edge_agent' || $serverId !== '' ? 'manual' : 'auto';
+        $controlMode = self::cameraControlMode($_GET['mode'] ?? $_GET['dvr_control_mode'] ?? 'managed') ?? 'read_only';
+        $serverSelection = $serverId !== '' ? 'manual' : 'auto';
         if (isset($_GET['server_selection'])) {
-            $serverSelection = $_GET['server_selection'] === 'auto' && $controlMode !== 'edge_agent' ? 'auto' : 'manual';
+            $serverSelection = $_GET['server_selection'] === 'auto' ? 'auto' : 'manual';
         }
 
         return [
@@ -192,9 +192,6 @@ trait CameraFields
             'direct_archive_video_timeline_repair_mode' => self::cameraTimelineRepairMode($_GET['direct_archive_video_timeline_repair_mode'] ?? null),
             'audio_codec' => self::cameraAudioCodec($_GET['audio_codec'] ?? 'copy'),
             'dvr_control_mode' => $controlMode,
-            'agent_id' => (string)($_GET['agent_id'] ?? ''),
-            'agent_camera_id' => (string)($_GET['agent_camera_id'] ?? ''),
-            'onvif_events_requested' => !empty($_GET['onvif_events_requested']) ? 1 : 0,
             'watermark_enabled' => !empty($_GET['watermark_enabled']) ? 1 : 0,
             'watermark_intensity' => self::watermarkIntensity($_GET['watermark_intensity'] ?? 16),
             'blocked' => 0,

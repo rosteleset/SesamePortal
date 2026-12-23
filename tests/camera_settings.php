@@ -164,13 +164,18 @@ try {
         'timelapsePlaybackFps' => 20, 'directArchiveVideoTimelineRepairMode' => null, 'audioCodec' => 'copy',
         'ptzEnabled' => true, 'audioGainDb' => 6, 'authMode' => 'public',
     ];
-    $agent = array_replace($stream, [
+    $published = array_replace($stream, [
         'sourceType' => 'push', 'source' => 'push://cam', 'displayName' => 'Agent on second DVR',
         'retentionDays' => '2d', 'archiveEnabled' => false,
-        'push' => ['agentId' => 'current-agent', 'agentCameraId' => 'current-camera', 'onvifEventsRequested' => true,
-            'transport' => 'cmaf', 'publisherKind' => 'agent', 'requested' => true, 'tokenHash' => 'keep'],
+        'push' => ['transport' => 'srt', 'publisherKind' => 'agent'],
     ]);
-    file_put_contents($stateDir . '/dvr.json', json_encode(['servers' => ['one' => ['cam' => $stream], 'two' => ['cam' => $agent]], 'errors' => [], 'requests' => []]));
+    file_put_contents($stateDir . '/dvr.json', json_encode(['servers' => ['one' => ['cam' => $stream], 'two' => ['cam' => $published]], 'errors' => [], 'requests' => []]));
+    $columns = $pdo->query('PRAGMA table_info(cameras)')->fetchAll(PDO::FETCH_COLUMN, 1);
+    expectSettings(!array_intersect(['agent_id', 'agent_camera_id', 'onvif_events_requested'], $columns), 'Fresh schema omits retired columns');
+    // Simulate an existing installation. No device or DVR settings are changed on upgrade.
+    $pdo->exec('ALTER TABLE cameras ADD COLUMN agent_id TEXT');
+    $pdo->exec('ALTER TABLE cameras ADD COLUMN agent_camera_id TEXT');
+    $pdo->exec('ALTER TABLE cameras ADD COLUMN onvif_events_requested INTEGER NOT NULL DEFAULT 0');
     $dvr = startSettingsServer(['tests/camera_settings_dvr_router.php']);
     foreach (['one', 'two'] as $server) {
         $pdo->prepare('INSERT INTO dvr_servers(name,base_url,management_token_enc,created_at) VALUES(?,?,?,?)')
@@ -182,6 +187,14 @@ try {
     $pdo->prepare('INSERT INTO portal_groups(name,created_at) VALUES(?,?)')->execute(['Parent', $now]);
     $pdo->prepare('INSERT INTO portal_groups(name,parent_group_id,created_at) VALUES(?,1,?)')->execute(['Child', $now]);
     $pdo->exec('INSERT INTO camera_groups(camera_id,group_id) VALUES(1,2)');
+    $pdo->prepare('INSERT INTO favorites(user_id, camera_id, created_at) VALUES(1, 2, ?)')->execute([$now]);
+    DB::migrate();
+    DB::migrate();
+    $upgraded = SesamePortal\Repo::camera(2);
+    expectSettings($upgraded['dvr_control_mode'] === 'read_only' && (int)$upgraded['server_id'] === 2
+        && $upgraded['dvr_stream_name'] === 'cam' && $upgraded['agent_id'] === 'old-agent'
+        && (int)$pdo->query('SELECT camera_id FROM favorites WHERE user_id=1')->fetchColumn() === 2,
+        'Upgrade preserves published stream identity, local links and rollback data');
     $base = startSettingsServer(['-t', 'public', 'tests/video_walls_router.php']);
     expectSettings(settingsRequest('GET', '/admin/cameras/groups?edit=1')[0] === 303, 'Anonymous users cannot read camera groups');
     expectSettings(settingsRequest('POST', '/login', ['login' => 'settings-admin', 'password' => 'test-password'])[0] === 303, 'Login');
@@ -193,9 +206,15 @@ try {
     $tree = settingsRequest('GET', '/admin/cameras/groups?edit=1')[1];
     expectSettings(str_contains($tree, 'name="group_ids_json" value="[2]"') && str_contains($tree, 'value="2" checked'), 'Lazy selection contains the saved child');
     expectSettings(str_contains(settingsRequest('GET', '/admin/cameras?show_groups=1')[1], 'name="group_ids[]"'), 'Non-JS form includes group checkboxes');
+    expectSettings(!str_contains($initial, '/admin/agents') && !str_contains($initial, 'edge_agent')
+        && !str_contains($initial, 'agent_camera_id'), 'Removed navigation, filters and camera inputs');
+    [$status, $rootBody] = settingsRequest('GET', '/api/portal/v1', null, true);
+    expectSettings($status === 200 && !in_array('agents', json_decode($rootBody, true)['resources'], true), 'Removed agent API discovery');
+    expectSettings(settingsRequest('GET', '/api/portal/v1/agents?serverId=1', null, true)[0] === 404
+        && settingsRequest('POST', '/api/portal/v1/agents/demo/revoke', ['serverId' => 1], true)[0] === 404, 'Retired routes do not forward requests');
     $csrf = settingsForm(0, $initial)['csrf'];
     $table = settingsTable($initial);
-    expectSettings($table[1][5] === '7d' && $table[2][5] === '7d', 'Cold table uses local values before the first poll');
+    expectSettings($table[1][3] === '7d' && $table[2][3] === '7d', 'Cold table uses local values before the first poll');
     expectSettings(settingsRequest('GET', '/admin/cameras/refresh')[0] === 405
         && settingsRequest('POST', '/admin/cameras/refresh', ['server_id' => 1])[0] === 419, 'Background refresh requires POST and CSRF');
     $lock = fopen($stateDir . '/camera-refresh-1.lock', 'c');
@@ -218,8 +237,8 @@ try {
     $partial = settingsRequest('GET', '/admin/cameras/table')[1];
     expectSettings(!str_contains($partial, 'name="display_name"') && str_contains($partial, 'pager-note'), 'Fragment contains rows and pagination but no editable camera form');
     $table = settingsTable($partial);
-    expectSettings($table[1][5] === '30m' && $table[2][5] === '2d', 'Table reads the latest background retention observations');
-    expectSettings($table[1][6] === 'да' && $table[2][6] === 'нет', 'Table loads current archive recording flags');
+    expectSettings($table[1][3] === '30m' && $table[2][3] === '2d', 'Table reads the latest background retention observations');
+    expectSettings($table[1][4] === 'да' && $table[2][4] === 'нет', 'Table loads current archive recording flags');
     expectSettings(array_column(fixture()['requests'], 'path') === ['/one/api/streams', '/two/api/streams'], 'Only one batch request per DVR, not one request per camera');
     $local = $pdo->query('SELECT * FROM cameras WHERE id=1')->fetch();
     expectSettings($local['name'] === 'Stale one' && $local['source_url'] === 'rtsp://example.invalid/stale' && $local['retention_days'] === '7d'
@@ -244,13 +263,15 @@ try {
     expectSettings($filtered === [] && $pdo->query('SELECT dvr_retention_days FROM cameras WHERE id=2')->fetchColumn() === '15m', 'Next poll picks up direct DVR edits, including wrapped list responses');
     [$status, $body] = settingsRequest('GET', '/api/portal/v1/cameras?server_id=2', null, true);
     expectSettings($status === 200 && json_decode($body, true)['cameras'][0]['retentionDays'] === '15m', 'Admin API list uses refreshed table metadata too');
+    $row = json_decode($body, true)['cameras'][0];
+    expectSettings($row['dvrControlMode'] === 'read_only' && !array_intersect(['agentId', 'agentCameraId', 'onvifEventsRequested'], array_keys($row)), 'No retired fields in camera response');
     expectSettings(array_column(array_slice(fixture()['requests'], $startRequests), 'path') === ['/two/api/streams'], 'Only the selected DVR was polled');
 
     fixture(function (&$s) { $s['errors']['GET /two/api/streams'] = 503; $s['servers']['one']['cam']['retentionDays'] = '45m'; });
     $availability = refreshSettings();
     $unavailableList = settingsRequest('GET', '/admin/cameras/table')[1];
     $table = settingsTable($unavailableList);
-    expectSettings($table[1][5] === '45m' && $table[2][5] === '15m', 'Unavailable DVR keeps cached values while other DVR refreshes');
+    expectSettings($table[1][3] === '45m' && $table[2][3] === '15m', 'Unavailable DVR keeps cached values while other DVR refreshes');
     expectSettings($availability === [1 => true, 2 => false], 'Background response distinguishes the unavailable DVR');
     fixture(function (&$s) {
         unset($s['errors']['GET /two/api/streams']);
@@ -262,7 +283,7 @@ try {
         fixture(function (&$s) use ($invalidList) { $s['responses']['GET /two/api/streams'] = $invalidList; });
         $availability = refreshSettings([2]);
         $page = settingsRequest('GET', '/admin/cameras/table?server_id=2')[1];
-        expectSettings(settingsTable($page)[2][5] === '15m' && !$availability[2], 'Invalid response or missing stream keeps last known metadata and warns');
+        expectSettings(settingsTable($page)[2][3] === '15m' && !$availability[2], 'Invalid response or missing stream keeps last known metadata and warns');
     }
     fixture(function (&$s) { unset($s['responses']['GET /two/api/streams']); });
     refreshSettings();
@@ -312,20 +333,17 @@ try {
     expectSettings((int)$pdo->query('SELECT COUNT(*) FROM camera_groups WHERE camera_id=1')->fetchColumn() === 0, 'Explicit empty selection clears links');
     expectSettings(lastWrite()['body'] === ['eventArchiveRetentionEnabled' => false, 'eventArchiveMaxAge' => null], 'False and null are intentional edits');
 
-    $edge = settingsForm(2);
-    expectSettings($edge['display_name'] === 'Agent on second DVR' && $edge['agent_id'] === 'current-agent', 'Correct DVR for same stream name');
-    unset($edge['onvif_events_requested']);
-    saveSettings($edge);
-    expectSettings(lastWrite()['body'] === ['push' => ['onvifEventsRequested' => false]], 'Nested agent patch only contains changed setting');
-    expectSettings(fixture()['servers']['two']['cam']['push']['transport'] === 'cmaf' && fixture()['servers']['two']['cam']['push']['tokenHash'] === 'keep', 'Agent transport and secret preserved');
-
     $beforeWrites = count(writes());
+    $imported = settingsForm(2);
+    expectSettings($imported['display_name'] === 'Stale two' && $imported['dvr_control_mode'] === 'read_only'
+        && !isset($imported['agent_id']), 'Migrated stream is edited locally');
+    $imported['watermark_intensity'] = '12';
+    saveSettings($imported);
+    expectSettings(DvrClient::syncCamera(2)['ok'] && count(writes()) === $beforeWrites, 'Local edit and full sync keep the publisher untouched');
+
     $wrong = settingsForm(1);
     $wrong['id'] = 2;
     $wrong['display_name'] = 'Wrong camera token';
-    $wrong['dvr_control_mode'] = 'edge_agent';
-    $wrong['agent_id'] = 'current-agent';
-    $wrong['agent_camera_id'] = 'current-camera';
     saveSettings($wrong);
     expectSettings(count(writes()) === $beforeWrites, 'Snapshot cannot be used for another camera');
     $missing = settingsForm(1);
@@ -381,14 +399,17 @@ try {
     expectSettings(count(writes()) === $beforeWrites + 1, 'API local-only patch does not sync stale settings');
     settingsRequest('PATCH', '/api/portal/v1/cameras/1', ['retentionDays' => '4h'], true);
     expectSettings(lastWrite()['body'] === ['retentionDays' => '4h'], 'API forwards only explicit DVR settings');
-    settingsRequest('PATCH', '/api/portal/v1/cameras/2', ['onvifEventsRequested' => true], true);
-    expectSettings(lastWrite()['body'] === ['push' => ['onvifEventsRequested' => true]], 'API agent update preserves nested fields');
     $beforeWrites = count(writes());
+    foreach (['dvrControlMode', 'dvr_control_mode'] as $key) {
+        [$status] = settingsRequest('PATCH', '/api/portal/v1/cameras/2', [$key => 'edge_agent', 'sourceUrl' => 'rtsp://example.invalid/blocked'], true);
+        expectSettings($status === 422 && SesamePortal\Repo::camera(2)['dvr_control_mode'] === 'read_only'
+            && count(writes()) === $beforeWrites, 'Old camera mode is rejected instead of becoming managed');
+    }
     settingsRequest('PATCH', '/api/portal/v1/cameras/1', ['audioCodec' => 'copy', 'retentionDays' => '8h', 'skipSync' => true], true);
     expectSettings(count(writes()) === $beforeWrites, 'skipSync preserved');
     refreshSettings();
     $table = settingsTable(settingsRequest('GET', '/admin/cameras')[1]);
-    expectSettings($table[1][5] === '4h' && $pdo->query('SELECT retention_days FROM cameras WHERE id=1')->fetchColumn() === '8h', 'Table displays actual DVR depth without discarding unsent skipSync settings');
+    expectSettings($table[1][3] === '4h' && $pdo->query('SELECT retention_days FROM cameras WHERE id=1')->fetchColumn() === '8h', 'Table displays actual DVR depth without discarding unsent skipSync settings');
     expectSettings(count(writes()) === $beforeWrites, 'Refreshing pending settings does not trigger a sync');
     [$status, $body] = settingsRequest('POST', '/api/portal/v1/cameras', [
         'name' => 'Created camera', 'dvrStreamName' => 'new-cam', 'serverId' => 1,
@@ -403,20 +424,38 @@ try {
     expectSettings($pdo->query('SELECT dvr_retention_days FROM cameras WHERE id=' . $createdId)->fetchColumn() === null, 'Rebinding clears observations from the previous DVR');
     settingsRequest('PATCH', '/api/portal/v1/cameras/' . $createdId, ['serverId' => 1, 'skipSync' => true], true);
 
+    $beforeWrites = count(writes());
+    $staleForm = settingsForm(1);
+    $staleForm['dvr_control_mode'] = 'edge_agent';
+    $staleForm['display_name'] = 'Do not save an outdated form';
+    saveSettings($staleForm);
+    expectSettings(SesamePortal\Repo::camera(1)['dvr_control_mode'] === 'managed'
+        && SesamePortal\Repo::camera(1)['name'] !== $staleForm['display_name'] && count(writes()) === $beforeWrites,
+        'An old form cannot change camera settings');
+
+    // Keep retry coverage for the supported read-only to managed transition.
+    $pdo->exec("UPDATE cameras SET dvr_control_mode='read_only' WHERE id=1");
     $modeChange = settingsForm(1);
-    $modeChange['dvr_control_mode'] = 'edge_agent';
-    $modeChange['agent_id'] = 'new-agent';
-    $modeChange['agent_camera_id'] = 'new-camera';
+    $modeChange['dvr_control_mode'] = 'managed';
+    $modeChange['source_url'] = 'rtsp://example.invalid/replacement';
     fixture(function (&$s) { $s['errors']['PUT /one/api/streams/cam'] = 503; });
     $retryMode = settingsForm(1, saveSettings($modeChange)[1]);
     $failedPatch = lastWrite()['body'];
-    expectSettings($failedPatch['sourceType'] === 'push' && $failedPatch['push']['agentId'] === 'new-agent', 'Explicit mode change initializes publisher');
+    expectSettings($failedPatch['sourceType'] === 'direct' && $failedPatch['source'] === $modeChange['source_url']
+        && array_key_exists('push', $failedPatch) && $failedPatch['push'] === null, 'Explicit mode change initializes direct source');
     expectSettings(array_intersect(['retentionDays', 'authMode', 'eventArchiveMaxBytes'], array_keys($failedPatch)) === [], 'Mode change does not send unrelated cached settings');
     fixture(function (&$s) { unset($s['errors']['PUT /one/api/streams/cam']); });
     $beforeWrites = count(writes());
     saveSettings($retryMode);
     expectSettings(count(writes()) === $beforeWrites + 1 && lastWrite()['body'] === $failedPatch, 'Failed mode change can retry with original baseline and new local identity');
 
+    $pdo->exec("UPDATE cameras SET dvr_control_mode='managed' WHERE id=2");
+    $beforeWrites = count(writes());
+    expectSettings(!DvrClient::syncCamera(2)['ok'] && !DvrClient::syncCamera(2, ['source' => 'rtsp://example.invalid/blocked'])['ok']
+        && count(writes()) === $beforeWrites, 'A full sync or source edit cannot replace an existing publisher');
+    fixture(function (&$s) { $s['errors']['GET /two/api/streams/cam'] = 503; });
+    expectSettings(!DvrClient::syncCamera(2)['ok'] && count(writes()) === $beforeWrites, 'Failed lookup cannot overwrite an existing publisher');
+    fixture(function (&$s) { unset($s['errors']['GET /two/api/streams/cam']); });
     $pdo->exec("UPDATE cameras SET dvr_control_mode='read_only' WHERE id=2");
     $otherName = $pdo->query('SELECT name FROM cameras WHERE id=1')->fetchColumn();
     $portalName = $otherName . ' · DVR 2';

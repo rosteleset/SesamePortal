@@ -142,13 +142,15 @@ final class DB
         self::ensureColumn('cameras', 'direct_archive_video_timeline_repair_mode', self::driver() === 'mysql' ? 'VARCHAR(16)' : 'TEXT');
         self::ensureColumn('cameras', 'audio_codec', self::driver() === 'mysql' ? "VARCHAR(16) NOT NULL DEFAULT 'copy'" : "TEXT NOT NULL DEFAULT 'copy'");
         self::ensureColumn('cameras', 'dvr_control_mode', self::driver() === 'mysql' ? "VARCHAR(32) NOT NULL DEFAULT 'managed'" : "TEXT NOT NULL DEFAULT 'managed'");
-        self::ensureColumn('cameras', 'agent_id', self::driver() === 'mysql' ? 'VARCHAR(255)' : 'TEXT');
-        self::ensureColumn('cameras', 'agent_camera_id', self::driver() === 'mysql' ? 'VARCHAR(255)' : 'TEXT');
-        self::ensureColumn('cameras', 'onvif_events_requested', 'INTEGER NOT NULL DEFAULT 0');
         self::ensureColumn('cameras', 'watermark_enabled', 'INTEGER NOT NULL DEFAULT 0');
         self::ensureColumn('cameras', 'watermark_intensity', 'INTEGER NOT NULL DEFAULT 16');
-        self::ensureIndex('cameras', 'idx_cameras_agent_id', 'agent_id');
-        self::ensureIndex('cameras', 'idx_cameras_agent_camera_id', 'agent_camera_id');
+
+        // Preserve the DVR stream and all Portal relationships on upgrade.
+        // migrate() also runs on reads, so avoid a table scan or a write lock after migration.
+        self::ensureIndex('cameras', 'idx_cameras_control_mode', 'dvr_control_mode');
+        if ($pdo->query("SELECT 1 FROM cameras WHERE dvr_control_mode='edge_agent' LIMIT 1")->fetchColumn()) {
+            $pdo->exec("UPDATE cameras SET dvr_control_mode='read_only' WHERE dvr_control_mode='edge_agent'");
+        }
     }
 
     public static function insertIgnoreSql(string $table, array $columns): string
@@ -274,9 +276,6 @@ final class DB
                 direct_archive_video_timeline_repair_mode TEXT,
                 audio_codec TEXT NOT NULL DEFAULT "copy",
                 dvr_control_mode TEXT NOT NULL DEFAULT "managed",
-                agent_id TEXT,
-                agent_camera_id TEXT,
-                onvif_events_requested INTEGER NOT NULL DEFAULT 0,
                 watermark_enabled INTEGER NOT NULL DEFAULT 0,
                 watermark_intensity INTEGER NOT NULL DEFAULT 16,
                 blocked INTEGER NOT NULL DEFAULT 0,
@@ -383,9 +382,6 @@ final class DB
                 direct_archive_video_timeline_repair_mode TEXT,
                 audio_codec TEXT NOT NULL DEFAULT 'copy',
                 dvr_control_mode TEXT NOT NULL DEFAULT 'managed',
-                agent_id TEXT,
-                agent_camera_id TEXT,
-                onvif_events_requested INTEGER NOT NULL DEFAULT 0,
                 watermark_enabled INTEGER NOT NULL DEFAULT 0,
                 watermark_intensity INTEGER NOT NULL DEFAULT 16,
                 blocked INTEGER NOT NULL DEFAULT 0,
@@ -496,9 +492,6 @@ final class DB
                 direct_archive_video_timeline_repair_mode VARCHAR(16),
                 audio_codec VARCHAR(16) NOT NULL DEFAULT 'copy',
                 dvr_control_mode VARCHAR(32) NOT NULL DEFAULT 'managed',
-                agent_id VARCHAR(255),
-                agent_camera_id VARCHAR(255),
-                onvif_events_requested INTEGER NOT NULL DEFAULT 0,
                 watermark_enabled INTEGER NOT NULL DEFAULT 0,
                 watermark_intensity INTEGER NOT NULL DEFAULT 16,
                 blocked INTEGER NOT NULL DEFAULT 0,

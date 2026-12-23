@@ -15,7 +15,6 @@ final class App
     use GroupsApi;
     use ServersApi;
     use CamerasApi;
-    use AgentsApi;
     use AuditApi;
     use DashboardPages;
     use SettingsPages;
@@ -24,7 +23,6 @@ final class App
     use UsersPages;
     use GroupsPages;
     use DataHelpers;
-    use AgentsPages;
     use FormsUi;
     use CamerasPages;
     use CameraImportPages;
@@ -97,8 +95,6 @@ final class App
             '/admin/users' => self::users(),
             '/admin/groups' => self::groups(),
             '/admin/servers' => self::servers(),
-            '/admin/agents/snapshot' => self::agentSnapshotProxy(),
-            '/admin/agents' => self::agents(),
             '/admin/cameras' => self::cameras(),
             '/admin/cameras/groups' => self::cameraGroupTree(),
             '/admin/cameras/refresh' => self::cameraListRefresh(),

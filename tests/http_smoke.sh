@@ -585,8 +585,11 @@ printf "%s" "$admin_cameras_form" | grep -q "Изменить камеру"
 printf "%s" "$admin_cameras_form" | grep -F -q 'href="/admin/cameras">Новая камера</a>'
 printf "%s" "$admin_cameras_form" | grep -q "Название потока"
 printf "%s" "$admin_cameras_form" | grep -q "Техническое имя потока"
-printf "%s" "$admin_cameras_form" | grep -F -q 'name="dvr_control_mode" data-camera-mode-select'
-printf "%s" "$admin_cameras_form" | grep -F -q 'data-camera-agent-field hidden'
+printf "%s" "$admin_cameras_form" | grep -F -q 'name="dvr_control_mode"'
+if grep -Eq 'data-camera-agent-field|value="edge_agent"|/admin/agents' <<<"$admin_cameras_form"; then
+  echo "Retired camera controls are still visible" >&2
+  exit 1
+fi
 printf "%s" "$admin_cameras_form" | grep -q "Показывать водяной знак"
 printf "%s" "$admin_cameras_form" | grep -q "Интенсивность водяного знака"
 printf "%s" "$admin_cameras_form" | grep -F -q 'name="watermark_enabled" data-watermark-toggle checked'

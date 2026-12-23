@@ -120,12 +120,14 @@ trait CamerasApi
             return;
         }
         $controlMode = self::cameraControlMode($input['dvrControlMode'] ?? $input['dvr_control_mode'] ?? ($current['dvr_control_mode'] ?? 'managed'));
+        if ($controlMode === null) {
+            self::apiError(422, 'validation_failed', 'dvrControlMode must be managed or read_only');
+            return;
+        }
         $sourceUrl = trim((string)($input['sourceUrl'] ?? $input['source_url'] ?? ($current['source_url'] ?? '')));
         $serverId = (int)($input['serverId'] ?? $input['server_id'] ?? ($current['server_id'] ?? 0)) ?: null;
         $selection = ($input['serverSelection'] ?? $input['server_selection'] ?? ($current['server_selection'] ?? 'manual')) === 'auto' ? 'auto' : 'manual';
-        if ($controlMode === 'edge_agent') {
-            $selection = 'manual';
-        } elseif (!$serverId) {
+        if (!$serverId) {
             $selection = 'auto';
         }
         if ($selection === 'auto' && !$serverId) {
@@ -149,14 +151,8 @@ trait CamerasApi
             self::apiCameraNameExists($existingCamera);
             return;
         }
-        $agentId = trim((string)($input['agentId'] ?? $input['agent_id'] ?? ($current['agent_id'] ?? '')));
-        $agentCameraId = trim((string)($input['agentCameraId'] ?? $input['agent_camera_id'] ?? ($current['agent_camera_id'] ?? '')));
         if ($controlMode === 'managed' && $sourceUrl === '') {
             self::apiError(422, 'validation_failed', 'sourceUrl is required for managed cameras');
-            return;
-        }
-        if ($controlMode === 'edge_agent' && (!$serverId || $agentId === '' || $agentCameraId === '')) {
-            self::apiError(422, 'validation_failed', 'serverId, agentId, and agentCameraId are required for edge_agent cameras');
             return;
         }
 
@@ -193,11 +189,6 @@ trait CamerasApi
                 ? self::cameraAudioCodec($input['audioCodec'] ?? $input['audio_codec'])
                 : self::cameraAudioCodec($current['audio_codec'] ?? 'copy'),
             $controlMode,
-            $agentId !== '' ? $agentId : null,
-            $agentCameraId !== '' ? $agentCameraId : null,
-            array_key_exists('onvifEventsRequested', $input) || array_key_exists('onvif_events_requested', $input)
-                ? (self::apiBool($input['onvifEventsRequested'] ?? $input['onvif_events_requested']) ? 1 : 0)
-                : (int)($current['onvif_events_requested'] ?? 0),
             array_key_exists('watermarkEnabled', $input) || array_key_exists('watermark_enabled', $input)
                 ? (self::apiBool($input['watermarkEnabled'] ?? $input['watermark_enabled']) ? 1 : 0)
                 : (int)($current['watermark_enabled'] ?? 0),
@@ -220,10 +211,10 @@ trait CamerasApi
             if ($id > 0) {
                 $resetObserved = (int)$current['server_id'] !== (int)$serverId || $current['dvr_stream_name'] !== $stream
                     ? ', dvr_retention_days=NULL, dvr_archive_enabled=NULL' : '';
-                $pdo->prepare('UPDATE cameras SET name=?, source_url=?, server_id=?, server_selection=?, latitude=?, longitude=?, direction_deg=?, view_angle_deg=?, retention_days=?, archive_enabled=?, webrtc_fast_start=?, event_archive_retention_enabled=?, event_archive_max_bytes=?, event_archive_max_duration=?, event_archive_max_age=?, timelapse_enabled=?, timelapse_frames_per_hour=?, timelapse_retention_days=?, timelapse_playback_fps=?, direct_archive_video_timeline_repair_mode=?, audio_codec=?, dvr_control_mode=?, agent_id=?, agent_camera_id=?, onvif_events_requested=?, watermark_enabled=?, watermark_intensity=?, blocked=?, dvr_stream_name=?, updated_at=?' . $resetObserved . ' WHERE id=?')
+                $pdo->prepare('UPDATE cameras SET name=?, source_url=?, server_id=?, server_selection=?, latitude=?, longitude=?, direction_deg=?, view_angle_deg=?, retention_days=?, archive_enabled=?, webrtc_fast_start=?, event_archive_retention_enabled=?, event_archive_max_bytes=?, event_archive_max_duration=?, event_archive_max_age=?, timelapse_enabled=?, timelapse_frames_per_hour=?, timelapse_retention_days=?, timelapse_playback_fps=?, direct_archive_video_timeline_repair_mode=?, audio_codec=?, dvr_control_mode=?, watermark_enabled=?, watermark_intensity=?, blocked=?, dvr_stream_name=?, updated_at=?' . $resetObserved . ' WHERE id=?')
                     ->execute([...$values, Util::now(), $id]);
             } else {
-                $pdo->prepare('INSERT INTO cameras(name, source_url, server_id, server_selection, latitude, longitude, direction_deg, view_angle_deg, retention_days, archive_enabled, webrtc_fast_start, event_archive_retention_enabled, event_archive_max_bytes, event_archive_max_duration, event_archive_max_age, timelapse_enabled, timelapse_frames_per_hour, timelapse_retention_days, timelapse_playback_fps, direct_archive_video_timeline_repair_mode, audio_codec, dvr_control_mode, agent_id, agent_camera_id, onvif_events_requested, watermark_enabled, watermark_intensity, blocked, dvr_stream_name, created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+                $pdo->prepare('INSERT INTO cameras(name, source_url, server_id, server_selection, latitude, longitude, direction_deg, view_angle_deg, retention_days, archive_enabled, webrtc_fast_start, event_archive_retention_enabled, event_archive_max_bytes, event_archive_max_duration, event_archive_max_age, timelapse_enabled, timelapse_frames_per_hour, timelapse_retention_days, timelapse_playback_fps, direct_archive_video_timeline_repair_mode, audio_codec, dvr_control_mode, watermark_enabled, watermark_intensity, blocked, dvr_stream_name, created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
                     ->execute([...$values, Util::now(), Util::now()]);
                 $id = DB::lastInsertId('cameras');
             }
@@ -357,9 +348,6 @@ trait CamerasApi
             'directArchiveVideoTimelineRepairMode' => self::cameraTimelineRepairMode($camera['direct_archive_video_timeline_repair_mode'] ?? null),
             'audioCodec' => self::cameraAudioCodec($camera['audio_codec'] ?? 'copy'),
             'dvrControlMode' => (string)($camera['dvr_control_mode'] ?? 'managed'),
-            'agentId' => $camera['agent_id'] ?? null,
-            'agentCameraId' => $camera['agent_camera_id'] ?? null,
-            'onvifEventsRequested' => (int)($camera['onvif_events_requested'] ?? 0) === 1,
             'watermarkEnabled' => (int)($camera['watermark_enabled'] ?? 0) === 1,
             'watermarkIntensity' => self::watermarkIntensity($camera['watermark_intensity'] ?? 16),
             'blocked' => (int)($camera['blocked'] ?? 0) === 1,

@@ -130,17 +130,20 @@ cookie renewal, mobile layout and offline behavior.
 
 ## Camera Modes
 
-Each camera can run in one of three modes:
+Choose one of two management modes for each camera.
 
 - `managed`: SesamePortal writes the stream configuration to the selected
   SesameDVR server through the management API. The stream title
   (`display_name`/`displayName`) is sent as the stream `displayName`;
   `dvr_stream_name` stays the URL-safe technical stream name used by DVR
   endpoints.
-- `edge_agent`: SesamePortal creates a push stream on the DVR with
-  `publisherKind=agent`, linked to `agent_id` and `agent_camera_id`.
 - `read_only`: SesamePortal does not change DVR configuration and only uses the
   selected DVR server plus `dvr_stream_name` for preview, auth, and playback.
+
+Configure remote cameras on SesameDVR and import their streams into Portal.
+During an upgrade or backup restore, cameras previously managed through an
+agent move to `read_only`. Stream names, groups and access permissions stay
+in place.
 
 Opening an existing camera's settings reads its current stream configuration
 from DVR. Saving sends only fields changed relative to that form's snapshot;

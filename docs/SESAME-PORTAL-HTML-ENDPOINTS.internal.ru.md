@@ -31,7 +31,7 @@ csrf=<token из текущей HTML-формы>
 `admin`:
 
 - видит все камеры и все группы;
-- управляет пользователями, группами, DVR-серверами, камерами и edge agents;
+- управляет пользователями, группами, DVR-серверами и камерами;
 - имеет доступ ко всем `/admin/*` endpoints.
 
 `user`:
@@ -548,10 +548,7 @@ Query parameters:
 | `timelapse_playback_fps` | FPS воспроизведения timelapse, по умолчанию `25`. |
 | `direct_archive_video_timeline_repair_mode` | `auto`, `always`, `off` или пусто для стандартного поведения DVR. |
 | `audio_codec` | `copy` или `aac`. |
-| `mode` / `dvr_control_mode` | `managed`, `edge_agent` или `read_only`. |
-| `agent_id` | Edge Agent ID. |
-| `agent_camera_id` | ID камеры внутри агента. |
-| `onvif_events_requested` | Непустое значение включает ONVIF events через агента. |
+| `mode` / `dvr_control_mode` | `managed` или `read_only`. |
 | `watermark_enabled` | Непустое значение включает watermark с login пользователя в player. |
 | `watermark_intensity` | Интенсивность watermark в процентах, по умолчанию `16`. |
 
@@ -637,12 +634,9 @@ Actions:
 | `display_name` | Название потока. Используется как имя камеры в Portal. Старое поле `name` продолжает приниматься как alias. |
 | `source_url` | URL источника. Обязателен для `managed`. |
 | `server_id` | ID DVR-сервера. Может быть пустым, если `server_selection=auto`. |
-| `server_selection` | `manual` или `auto`. Для `edge_agent` принудительно используется `manual`. |
-| `dvr_control_mode` | `managed`, `edge_agent`, `read_only`. |
+| `server_selection` | `manual` или `auto`. |
+| `dvr_control_mode` | `managed` или `read_only`. |
 | `dvr_stream_name` | URL-safe техническое имя stream. Если пусто, строится из `display_name`/`name`. Если `display_name` пустое, имя камеры берётся из `dvr_stream_name`. |
-| `agent_id` | Edge Agent ID. Обязателен для `edge_agent`. |
-| `agent_camera_id` | ID камеры на стороне агента. Обязателен для `edge_agent`. |
-| `onvif_events_requested` | Checkbox для ONVIF events через агента. |
 | `watermark_enabled` | Checkbox для watermark с login пользователя поверх player. |
 | `watermark_intensity` | Интенсивность watermark в процентах, `1`-`100`. |
 | `latitude`, `longitude` | Координаты камеры. Пустые значения сохраняются как `NULL`. |
@@ -669,103 +663,10 @@ Actions:
 
 - `managed`: Portal пишет stream в SesameDVR через `PUT /api/streams/<name>`
   или `POST /api/streams`, если stream ещё не существует.
-- `edge_agent`: Portal пишет push stream с `publisherKind=agent`.
 - `read_only`: Portal не меняет DVR-конфигурацию, использует сохранённый
   `dvr_stream_name` только для preview/playback/auth.
 
 Ответ: HTML.
-
-## Admin edge agents
-
-Portal не хранит edge agents локально. `/admin/agents` является UI-прокси к
-management API выбранного SesameDVR-сервера.
-
-### GET /admin/agents
-
-Список агентов выбранного DVR-сервера, камеры выбранного агента, последние
-команды и журнал.
-
-Требует admin.
-
-Query parameters:
-
-| Параметр | Описание |
-| --- | --- |
-| `server_id` | ID DVR-сервера. Если не указан, выбирается первый незаблокированный сервер. |
-| `agent_id` | ID выбранного агента. Если не указан, выбирается первый агент из списка. |
-
-Portal вызывает на SesameDVR:
-
-- `GET /api/agents`;
-- `GET /api/agents/<id>/cameras`;
-- `GET /api/agents/<id>/commands`;
-- `GET /api/agents/<id>/logs`.
-
-Ответ: HTML.
-
-### POST /admin/agents
-
-Выполняет действие над агентом выбранного DVR-сервера.
-
-Требует admin и CSRF.
-
-Общие поля:
-
-| Поле | Описание |
-| --- | --- |
-| `server_id` | ID DVR-сервера. |
-| `agent_id` | ID агента. Требуется для всех действий, кроме `create`, где это ID нового агента. |
-
-Actions:
-
-| `action` | Поля | SesameDVR call |
-| --- | --- | --- |
-| `create` | `agent_id`, `name`, `enabled`, `capabilities`, `password` | `POST /api/agents` |
-| `update` | `agent_id`, `name`, `enabled`, `capabilities` | `PATCH /api/agents/<id>` |
-| `delete` | `agent_id` | `DELETE /api/agents/<id>` |
-| `password` | `agent_id`, `password` | `POST /api/agents/<id>/enrollment-password` |
-| `revoke` | `agent_id` | `POST /api/agents/<id>/revoke` |
-| `rotate` | `agent_id` | `POST /api/agents/<id>/rotate-secret` |
-| `scan` | `agent_id` | `POST /api/agents/<id>/cameras/scan` |
-| `diagnostics` | `agent_id` | `POST /api/agents/<id>/diagnostics` |
-| `command` | `agent_id`, `command`, `payload`, `agent_camera_id`, `timeout_ms` | `POST /api/agents/<id>/commands` |
-
-Особенности:
-
-- `capabilities` передаётся как строка, разделённая запятыми или пробелами,
-  и преобразуется в массив.
-- Для `command` поле `payload` должно быть JSON object. Если указан
-  `agent_camera_id`, Portal добавляет в payload `agentCameraId` и `cameraId`.
-- `timeout_ms` передаётся в SesameDVR как `timeoutMs`, если значение больше 0.
-
-Ответ: HTML.
-
-### GET /admin/agents/snapshot
-
-Проксирует JPEG/PNG snapshot камеры агента через выбранный SesameDVR.
-
-Требует admin.
-
-Query parameters:
-
-| Параметр | Обязательно | Описание |
-| --- | --- | --- |
-| `server_id` | да | ID DVR-сервера. |
-| `agent_id` | да | ID агента. |
-| `camera_id` | да | ID камеры агента. |
-| `fresh` | нет | Если непустой, Portal добавляет `fresh=true` к DVR-запросу. |
-
-Portal вызывает:
-
-```text
-GET /api/agents/<agent_id>/cameras/<camera_id>/snapshot.jpg?timeoutMs=2500[&fresh=true]
-```
-
-Ответ:
-
-- `200` image content с `Cache-Control: no-store`;
-- `400` `missing snapshot parameters`;
-- HTTP status от SesameDVR или `502` при ошибке proxy.
 
 ## Admin audit
 

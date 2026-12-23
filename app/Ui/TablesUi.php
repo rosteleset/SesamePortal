@@ -95,14 +95,14 @@ trait TablesUi
     {
         if ($column === 'archive_enabled') {
             $enabled = (int)$value === 1;
-            $label = $enabled ? self::t('agents.yes', 'да') : self::t('agents.no', 'нет');
+            $label = $enabled ? self::t('common.yes', 'да') : self::t('common.no', 'нет');
             echo '<td><span class="pill ' . ($enabled ? 'success' : 'danger') . '">' . Util::h($label) . '</span></td>';
             return;
         }
 
         if ($column === 'hide_archive') {
             $enabled = (int)$value === 1;
-            $label = $enabled ? self::t('agents.yes', 'да') : self::t('agents.no', 'нет');
+            $label = $enabled ? self::t('common.yes', 'да') : self::t('common.no', 'нет');
             echo '<td><span class="pill ' . ($enabled ? 'warn' : 'success') . '">' . Util::h($label) . '</span></td>';
             return;
         }
