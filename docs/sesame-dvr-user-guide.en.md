@@ -4,9 +4,7 @@ This document describes how to operate Sesame DVR after installation: initial
 sign-in, adding cameras, live and archive playback, ONVIF events, storage
 management, updates, diagnostics, and common failures.
 
-The guide is intended for server administrators and system operators. It does
-not replace internal runbooks for building protected artifacts or operating the
-license server.
+The guide is intended for server administrators and system operators.
 
 ## Table of Contents
 
@@ -63,8 +61,8 @@ Supported production environments:
 - outbound HTTPS access to `https://license.sesameware.com` and
   `https://license-2.sesameware.com`;
 - sufficient network bandwidth to the cameras;
-- preferably, a dedicated disk or partition for the archive mounted at
-  `/var/dvr`.
+- an archive directory that the SesameDVR service can read and write to.
+  The server administrator chooses the mount point for the archive disk.
 
 For public access through a domain:
 
@@ -121,10 +119,9 @@ The installer:
 - detects the operating system and architecture;
 - downloads the appropriate protected artifact;
 - activates the license through the license server;
-- waits for a per-instance anchor build when required;
 - installs the application in `/opt/sesame-dvr`;
 - creates the state directory `/var/lib/sesame-dvr`;
-- creates the archive root `/var/dvr`;
+- creates the archive root directory (default `/var/dvr`);
 - installs the `sesame-dvr` systemd service;
 - installs support tools in `/usr/local/sbin`;
 - configures nginx when `--publish-service` is used;
@@ -176,14 +173,13 @@ The main sections are:
 - `Streams` - camera list, stream management, live/archive playback, ffprobe,
   and logs for the selected stream.
 - `Monitoring` - current metrics and charts for CPU, memory, disks, network,
-  ingest, BEAM/runtime, and processes.
+  ingest, and processes.
 - `Logs` - the Sesame DVR event log with level and source filters.
 - `Clients` - active playback client users, WebRTC sessions, and recent HLS
   clients.
 - `ONVIF` - ONVIF device list, capability checks, and event subscriptions.
-- `Agents` - remote Sesame DVR Edge Agents: enrollment, connection status,
-  agent camera list, on-site ONVIF scan, diagnostics/logs, commands, and stream
-  creation from agent cameras.
+- `Agents` - pairing invitations, connection status, advertised streams,
+  explicit bindings and authorized remote management.
 - `Settings` - license, updates, storage, tokens, orphan cleanup, and global
   configuration.
 
@@ -193,9 +189,12 @@ A stream represents a camera or another video source. Its primary fields are:
 
 - `Name` - the stable camera identifier used in URLs and archive paths. Use
   Latin letters, digits, a hyphen, or an underscore.
-- `Source type` - `direct` for an RTSP/HTTP URL, `udp_multicast` for UDP
-  multicast/MPEG-TS, `push` for a stream published to Sesame DVR from an
-  external RTMP or SRT source, or `image` for a static JPEG source.
+- `Source type` - `direct` for RTSP/HTTP, including HLS with fMP4 segments,
+  `udp_multicast` for multicast MPEG-TS, `udp_multicast_passthrough` for
+  multicast without re-encoding, `hls_passthrough` for HLS with MPEG-TS
+  segments, `push` for RTMP/SRT, `image` for JPEG or `video_file` for looped
+  MP4/WebM. Both multicast modes accept `udp://` for raw TS and `rtp://` for
+  MPEG-TS in RTP packets.
 - `Source` - the source address or path. For `direct`, this is an RTSP/HTTP URL,
   for example `rtsp://user:password@10.0.0.10:554/stream1`. For
   `udp_multicast`, use a URL such as
@@ -219,8 +218,7 @@ A stream represents a camera or another video source. Its primary fields are:
 - `Authorization`:
   - `none` - playback endpoints are accessible without a token;
   - `static` - playback requires the `?token=<token>` query parameter;
-  - `auth backend` - access is checked by the external backend URL in the
-    global configuration.
+  - `auth backend` - an external service checks access.
 - `Disable audio` - disables audio during ingest and playback for this stream.
 - `Enabled` - the stream is enabled in the configuration and must start when
   the service starts.
@@ -343,6 +341,35 @@ group. SRT protects delivery from publisher/agent to Sesame DVR, but it is not a
 local store-and-forward buffer and does not fix problems on the RTSP path from
 camera to agent.
 
+### Outputs and Authorization
+
+Select a template when creating a camera, before saving it. In the camera
+settings, open Outputs. For embedded playback, enable the player, playback
+API and HLS. WebRTC and LL-HLS provide additional live options. MP4 enables
+downloads and video previews. JPEG enables snapshots. Configure RTSP separately.
+
+In `authBackend` mode, the DVR looks for the URL on the stream, then the
+template, then the server. To check HLS segment tokens, enable
+`segmentTokenAuthEnabled` on the server and verify nginx `auth_request` support.
+`authBackendCacheTtlSeconds` controls the lifetime of cached approvals
+(default 60 seconds). For session-bound WebRTC and RTSP connections, revoking
+access ends playback at the next permission check.
+
+### Transcoding and MPEG-TS Output
+
+Choose H.264 or HEVC, profile, level, output resolution, frame rate, CBR or VBR
+and bitrate on a stream or template. Interlaced video supports single- or
+double-rate deinterlacing, including NVIDIA processing. Use IP mode without
+B-frames for WebRTC. Multicast video transcoding can preserve MP2 audio.
+AAC encoding supports 8, 16, 24 and 48 kHz. `copy_aac_webrtc_g711` preserves
+AAC for HLS and recording and supplies G.711 when a WebRTC viewer connects.
+
+For VLC or a set-top box, open `https://video.example.org/demo/mpegts`,
+replacing `demo` with the stream name. Continuous output supports multicast
+passthrough and `direct`, `udp_multicast`, `push` or `video_file` sources
+with video transcoding or AAC encoding. Enable HLS and check that video
+is unencrypted. Archive recording is optional.
+
 ### Stream Actions
 
 - `Save` - write changes to the configuration.
@@ -445,7 +472,7 @@ codec:
 - HEVC depends on the browser, operating system, and hardware support;
 - use the HLS/embedded-player fallback when WebRTC is unavailable.
 
-HLS and WebRTC also enforce the licensed active playback client user limit. If
+The viewer limit applies to HLS, WebRTC and MPEG-TS over HTTP. If
 the limit is reached, a new client receives `max_client_users_exceeded`, while
 already active clients continue to work.
 
@@ -464,9 +491,14 @@ Possible reasons for archive gaps include:
 
 ### MP4 Export
 
-Select a time range in the embedded player and use download/export. The export
-operation assembles an MP4 file from archive segments. Temporary export files
-are removed automatically after a short period.
+Select an interval in the player and click Download. Up to one hour produces
+one MP4. The player splits longer intervals at clock-hour boundaries. Download
+individual parts or all files. If footage is missing or unreadable, the DVR
+logs the number of skipped segments. The MP4 can be shorter than the interval.
+
+To identify exported copies, enable the camera watermark in Portal. Compatible
+versions of Portal and the DVR embed the viewer's login in the exported archive
+or timelapse MP4.
 
 ### Preview
 
@@ -516,30 +548,32 @@ archive intervals to make motion easier to locate.
 
 ## Agents
 
-The `Agents` section is intended for remote sites where Sesame DVR cannot access
-local RTSP/ONVIF cameras directly, or where a small Edge Agent inside the site's
-LAN is more convenient.
+For Dahua Auto Register, configure the NetSDK gateway on Linux x86-64 with
+a `vendor-agent` license. Add the Device ID and camera credentials, then set the
+registration host and port on the camera. Once connected, create a stream.
+Channel 1 is the default. For supported multichannel recorders, select the
+[channel number](sesame-dvr-api.ru.md#dahua-auto-register) and create a
+separate stream for each input.
 
-This section allows you to:
+The Tantos TSi-E2FP IPEYE RC1 agent has been tested in an emulator. Installation
+on a physical camera remains unverified.
 
-- create an agent and issue an enrollment password;
-- enable, disable, or delete an agent, and revoke or rotate its secret;
-- inspect online/offline status, capabilities, and last activity;
-- view cameras discovered or reported by the agent;
-- retrieve a camera snapshot through the agent;
-- run an ONVIF scan at the agent site;
-- request diagnostics or a log tail and send commands to the agent;
-- create a Sesame DVR stream from an agent camera.
+### Connecting SesameAgent
 
-After enrollment, the agent connects to Sesame DVR over WebSocket, receives
-commands, and publishes media through push ingest using RTMP/FLV or SRT/MPEG-TS.
-Such cameras normally use `sourceType=push`: the agent reads the local
-RTSP/ONVIF source, while Sesame DVR accepts the published stream and handles
-archive recording, live playback, previews, HLS/WebRTC, and APIs in the same
-way as for a directly connected camera.
+Install SesameAgent on the camera network. The DVR requires the `edge_agent`
+feature.
 
-Edge Agent functionality is license-controlled. If the feature is not enabled,
-the `Agents` section and related APIs are unavailable.
+1. In Agents, create a single-use pairing invitation. Use a DVR address that
+   the agent can reach and send the invitation to the site administrator.
+2. The administrator enters the invitation in the agent's local interface.
+   Check the agent's connection and its list of advertised streams on the DVR.
+3. Create a `push` stream for the agent on the DVR. Bind it to the local
+   stream and verify that the transport and encryption settings match.
+4. Enable publishing on the agent. Check live playback and recent recordings.
+
+The site administrator must enable remote management separately. After a
+reconnection, authorize the new management session. See the [SesameAgent v2
+API example](sesame-dvr-api.ru.md#sesameagent-v2) in Russian.
 
 ## Clients
 
@@ -562,15 +596,17 @@ use `maxClientConnections`.
 
 ### Monitoring
 
-The `Monitoring` section displays:
+Open Monitoring → Overview. Compare the numbers of streams receiving video
+and recording with the expected counts. Open the missing recording alert,
+check the affected camera's input bitrate and inspect volumes under Storage.
 
-- total CPU and Sesame DVR CPU usage;
-- separate ingest, ONVIF, nginx, and BEAM runtime load;
-- process and system memory;
-- disks and storage volumes;
-- network activity;
-- ingest processes;
-- the BEAM profile and top runtime consumers.
+For transcoded streams, check frame rate, lag and GPU, NVENC and NVDEC load.
+NVENC settings allow selection of the least loaded GPU. In Debug, distinguish
+bytes queued for deletion in the latest cycle from cumulative deleted bytes.
+
+Compare CPU, memory, disk, and network load with typical values for the same
+time of day. On-demand diagnostics show which processes are busy, how quickly
+disk space is being freed, and how far archive index updates have fallen behind.
 
 When CPU usage increases, first check:
 
@@ -662,8 +698,7 @@ Common problem indicators:
 - expiration date;
 - stream, retention, and playback client user limits;
 - fingerprint;
-- lease status and lease expiration;
-- license and anchor details.
+- lease status and expiration date.
 
 `Renew` forces a lease refresh from the license server. The runtime normally
 renews the lease automatically on schedule.
@@ -681,14 +716,17 @@ Available actions:
 - `Check` - request the current available version;
 - `Update` - start a standard full release update through
   `sesame-dvr-update.service`;
-- `Update without restart` - apply a compatible BEAM hot patch if the license
-  server has published a `beam_hot_patch` for the current `buildId`.
+- `Update without restart` - apply a compatible update when available for
+  the installed version.
 
-The UI displays the update log while the update runs. During the service restart
-stage, the page waits for the API to return and then displays the new version or
-an error. A hot patch does not restart the service and can update only a limited
-set of BEAM modules. The manifest format is described in
-[BEAM hot patch manifest](./beam-hot-patch-manifest.ru.md) (Russian).
+Follow the update log. After a service restart, wait for the panel to reconnect
+and check the installed version and recording status.
+
+If the server identifier changes, wait for support to confirm the license
+rebind and use the panel to restore service. An RTMP module warning links
+to recovery instructions. A full update selects or builds a compatible nginx
+module before stopping streams. Protected installations and updates also
+check archive access through public nginx.
 
 ## Archive Storage
 
@@ -700,62 +738,20 @@ Sesame DVR supports two storage modes:
 A legacy configuration without a `storage` block automatically operates as
 `SingleVolume` with the `default` volume whose root is `dvrRoot`.
 
-### Main Directories on a Volume
+Under Settings → Storage → Indexes and Events, set an SSD directory for
+new streams and volumes. Start a separate metadata move for existing objects.
+Camera recording continues during the move. Video stays on the archive disk.
 
-Each volume root can contain:
+### Checking Recording After Switching Volumes
 
-- `segments` - self-initializing fMP4 archive segments;
-- `segments/<camera>/<YYYY>/<MM>/<DD>/<HH>/.hour_index*.hidx` - the primary
-  per-hour segment index for a specific hour;
-- `segments/<camera>/<YYYY>/<MM>/<DD>/<HH>/.hour_index*.term` - a legacy
-  fallback for reading older indexes during runtime migration;
-- `previews` - preview cache, including per-hour previews beside the segment
-  shard;
-- `timelapse` - materialized timelapse HLS/fMP4 chunks and manifests;
-- `.sesame-dvr/camera_indexes/.../*.cidx` - derived camera indexes;
-- `.sesame-dvr/volume_index*` - the derived volume index;
-- `.sesame-dvr/volume_write_state.term` - write cursor state.
+Before disabling recording on a volume, check that another volume is writable.
+The DVR finishes the current segment on the original volume and writes new
+segments to the next available volume. Play an archive interval spanning
+the switch and check that video is available on both sides of the transition.
 
-Segment files and primary `HourIndex` data in `*.hidx` format remain the source
-of truth. `CameraIndex` (`*.cidx`) and `VolumeIndex` are derived indexes that
-accelerate archive lookup, status endpoints, and retention planning, but can be
-rebuilt from `HourIndex`.
-
-### Indexes and Materialization
-
-Index updates form a pipeline:
-
-1. Committing a new segment updates `HourIndex` for
-   `{volume, camera, hour}`.
-2. `CameraIndexMaterializer` applies hour changes to `CameraIndex`
-   asynchronously.
-3. `VolumeIndexMaterializer` applies camera changes to `VolumeIndex`
-   asynchronously.
-
-This pipeline decouples segment recording from the more expensive derived
-indexes. Dashboard debug diagnostics expose pending materializer work and lag,
-including the greatest delay between physical segment recording and the
-materialization pipeline.
-
-The retention planner submits expired files and hour directories to
-`DeleteQueue`. Physical deletion runs through the shared IO pipeline. After a
-deletion, indexes receive feedback and tombstones so removed hours are not
-planned repeatedly.
-
-### Timelapse on Disk
-
-Raw fMP4 timelapse frames are staging data, not a playback source. Once enough
-frames have accumulated for an accelerated HLS chunk, a background task builds
-the chunk, writes it atomically to timelapse storage, updates metadata,
-HourIndex, and the manifest, and removes the raw staging files. A request to
-`/<camera>/timelapse.m3u8` therefore reads a materialized manifest and does not
-need to scan the archive or rebuild the playlist on every request.
-
-New segments are written to the volume selected by the active write policy. If
-recording is disabled on a volume, the current open segment finishes normally
-and subsequent segments move to another writable volume. Archive status in the
-stream list comes from catalog summaries and should not be blocked by slow
-checks of every directory.
+The retention period determines when a recording is due for deletion.
+Disk space is freed gradually. If free space does not increase, check the
+deletion queue and disk load in Monitoring.
 
 ### Write Policies
 
@@ -767,21 +763,23 @@ checks of every directory.
 
 `Scope`:
 
-- `camera` - a separate cursor for every camera. This is the default and the
-  best choice when failure of one of `n` disks should lose approximately `1/n`
-  of each camera's archive;
-- `global` - one cursor for all cameras. It may distribute instantaneous write
-  load more evenly, but provides less uniform per-camera loss if a volume
-  fails.
+- `camera` assigns each camera to a volume while the set of writable volumes
+  stays the same.
+- `camera_segment` rotates each camera's segments across writable volumes
+  using a separate cursor per camera.
+- `global` uses one cursor for all cameras.
 
 `Fallback`:
 
 - empty - the first writable volume in configuration order;
 - `least_used` - selects the least full writable volume.
 
-`Require mountpoint` performs a stricter check that the volume is actually
-mounted. This is useful on production servers with dedicated disks but may be
-inconvenient in test configurations that use regular directories.
+`Require mountpoint` applies to all volumes. It prevents archive writes to the
+system disk if a dedicated disk fails to mount. Enable it when the path under
+each volume name matches the `Mount` field on its card. If a disk is mounted
+at `/data` and a volume uses an ordinary subdirectory such as `/data/video`,
+leave the option off. With the check enabled, the DVR marks that volume
+offline and makes it unavailable for reading and writing.
 
 ### Volume Fields
 
@@ -856,6 +854,11 @@ Change these values carefully because they affect all cameras and runtime load.
 
 ## Service Commands
 
+After editing the JSON configuration, run `sudo sesame-dvr-reload`.
+The command validates the file and lists changes. A source or codec change
+restarts ingest for affected streams. Changing a display name leaves ingest
+running. The command reports settings that require a full service restart.
+
 ### Systemd
 
 ```bash
@@ -898,8 +901,7 @@ sudo sesame-dvr-update --force
 sudo sesame-dvr-repair
 ```
 
-`sesame-dvr-repair` reinstalls the current build from the artifact index and
-updates the matching anchor when required. If public access was configured with
+`sesame-dvr-repair` reinstalls the current build. If public access was configured with
 `--publish-service`, a regular `sesame-dvr-update` also updates the
 installer-managed nginx site and checks a public HLS/DVR segment during its
 smoke test.
@@ -931,8 +933,6 @@ A typical protected installation uses:
 - `/var/lib/sesame-dvr/config.json` - server configuration;
 - `/var/lib/sesame-dvr/sesame-dvr.env` - environment and tokens;
 - `/var/lib/sesame-dvr/license.json` - license;
-- `/var/lib/sesame-dvr/license-lease.json` - online lease;
-- `/var/lib/sesame-dvr/current_anchor.so` - current per-instance anchor;
 - `/var/dvr/segments` - legacy/default video archive layout;
 - `/var/dvr/previews` - preview cache;
 - `/var/dvr/onvif-events` - ONVIF events;
@@ -994,19 +994,19 @@ check the pre-filled form, and then save the device.
 ### Switch to MultiVolume
 
 1. Connect a new disk and create its root directory.
-2. In `Settings -> Storage volumes`, select `MultiVolume`.
-3. Add a volume with a unique `ID` and absolute `Root`.
+2. Open `Settings → Storage → Storage volumes` and click Add volume.
+3. Enter a name and an absolute path. Save the volume. The DVR assigns its ID.
 4. Confirm that the volume is online and writable.
-5. Select a policy such as `round_robin` or `weighted_round_robin`.
-6. Keep `Scope = camera` if the goal is to lose approximately `1/n` of each
-   camera's archive when one disk fails.
+5. Choose `MultiVolume` and a policy such as `round_robin` or `weighted_round_robin`.
+6. Select `camera_segment` to distribute each camera's segments across disks,
+   or `camera` to assign cameras to disks.
 7. Click `Save storage`.
 8. Run `Check` or `Rebuild catalog` for migrated data.
 9. Confirm that new segments are written to the expected volumes.
 
 ### Remove a Volume from the Write Set
 
-1. Open `Settings -> Storage volumes`.
+1. Open `Settings → Storage → Storage volumes`.
 2. Click `Disable writing` for the volume.
 3. Wait for active writes to finish.
 4. Confirm that new segments are being written to other writable volumes.
@@ -1164,8 +1164,8 @@ sudo sesame-dvr-repair
 
 Check:
 
-- `Settings -> Storage volumes`;
-- `Monitoring -> Disks`;
+- `Settings → Storage → Storage volumes`;
+- `Monitoring -> Storage`;
 - camera retention values;
 - orphan archives;
 - whether the cleaner is disabled;
@@ -1176,8 +1176,8 @@ is freed, it may be necessary to run `Check` or `Rebuild catalog`.
 
 ## HTTP Endpoints for Integrations
 
-The complete reference for all HTTP API methods, parameters, and payloads is
-available in [sesame-dvr-api.ru.md](./sesame-dvr-api.ru.md) (Russian).
+The [HTTP API guide](sesame-dvr-api.ru.md) (Russian) covers integration
+requests, authentication, parameters and errors.
 
 Primary playback endpoints:
 
@@ -1243,64 +1243,13 @@ For the administrative `GET /api/onvif/devices/:id/events` API, `page` and
 state, and `events=false` disables the list page for lightweight timeline-only
 requests.
 
-Direct archive/data endpoints:
+Use segment URLs exactly as supplied in HLS playlists, including query
+parameters. See [segment authorization](sesame-dvr-api.ru.md#доступ-к-сегментам-hls).
 
-```text
-GET /dvr/<camera>/...
-GET /dvr/v/<volume_id>/<camera>/...
-```
-
-The admin UI uses the management API, which requires a management token or
-session:
-
-```text
-GET /api/system/status
-GET /api/system/version
-GET /api/system/license
-POST /api/system/license/renew
-GET /api/system/update/status
-POST /api/system/update/check
-POST /api/system/update/start
-POST /api/system/update/hot-patch/start
-GET /api/streams
-POST /api/streams
-PUT /api/streams/<name>
-PUT /api/streams/<name>/static-image
-DELETE /api/streams/<name>
-GET /api/agents
-POST /api/agents
-POST /api/agents/enroll
-GET /api/agents/<id>
-PATCH /api/agents/<id>
-DELETE /api/agents/<id>
-POST /api/agents/<id>/enrollment-password
-POST /api/agents/<id>/rotate-secret
-POST /api/agents/<id>/revoke
-GET /api/agents/<id>/cameras
-GET /api/agents/<id>/cameras/<camera_id>/snapshot.jpg
-POST /api/agents/<id>/cameras/scan
-POST /api/agents/<id>/diagnostics
-GET /api/agents/<id>/logs
-GET /api/agents/<id>/commands
-POST /api/agents/<id>/commands
-GET /streamer/api/v3/streams
-GET /streamer/api/v3/streams/<name>
-PUT /streamer/api/v3/streams/<name>
-GET /metrics
-GET /api/storage/volumes
-GET /api/storage/catalog-jobs/<job_id>
-POST /api/storage/volumes/<volume_id>/audit
-POST /api/storage/volumes/<volume_id>/rebuild-catalog
-POST /api/storage/volumes/<volume_id>/enable
-POST /api/storage/volumes/<volume_id>/disable
-POST /api/storage/volumes/<volume_id>/writable-on
-POST /api/storage/volumes/<volume_id>/writable-off
-POST /api/storage/volumes/<volume_id>/drain
-GET /api/onvif/devices
-POST /api/onvif/devices
-POST /api/onvif/devices/scan
-POST /api/onvif/devices/scan-stream
-```
+For administration, use the DVR management token and start with the
+[stream list](sesame-dvr-api.ru.md#первый-запрос). The reference also covers
+[templates](sesame-dvr-api.ru.md#шаблоны), [ONVIF and PTZ](sesame-dvr-api.ru.md#onvif-и-ptz),
+[storage](sesame-dvr-api.ru.md#хранилище) and [monitoring](sesame-dvr-api.ru.md#мониторинг).
 
 The Flussonic-compatible `/streamer/api/v3/streams` layer uses the same
 management token. Accepted authorization headers are
@@ -1308,10 +1257,11 @@ management token. Accepted authorization headers are
 `X-Management-Token: <token>`. `PUT /streamer/api/v3/streams/<name>` accepts a
 Flussonic request body in which `inputs[0].url` becomes `source`, `disabled`
 becomes the inverse of `enabled`, `dvr.expiration` in seconds becomes
-`retentionDays`, and `on_play.url` sets the global `authBackendUrl` and
-`authMode=authBackend` for the stream. Deletion through this compatibility
-layer uses only `PUT` with `disabled=true`; Flussonic `DELETE` is intentionally
-not implemented.
+`retentionDays`. The `on_play.url` field sets `authBackendUrl` and
+`authMode=authBackend` for this stream only. The `protocols` object controls
+seven outputs. `PUT` with `disabled=true` stops the stream and keeps its
+settings. `DELETE /streamer/api/v3/streams/<name>` stops the stream and
+removes its configuration. Both operations preserve the archive.
 
 `stats.bytes_in` in the compatibility API comes from the native ingest input
 byte counter. The value becomes `0` if the stream is stopped or no input packets

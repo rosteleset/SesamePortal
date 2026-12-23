@@ -75,6 +75,18 @@ writes self-initializing fMP4 segment files directly to the selected storage
 volume without a separate operating-system `ffmpeg` process for every
 compatible stream.
 
+For multicast MPEG-TS, use `udp://` for raw TS or `rtp://` for RTP packets.
+Use `hls_passthrough` for HLS with MPEG-TS segments. For fMP4 segments, select
+`direct` and enter the HTTP(S) URL of the playlist.
+
+Streams and templates support H.264 or HEVC transcoding with codec profile and
+level, scaling, deinterlacing, output frame rate and CBR or VBR rate control.
+AAC output supports 8, 16, 24 and 48 kHz.
+
+Dahua cameras and recorders with Auto Register connect to the DVR by Device ID.
+The NetSDK gateway on Linux x86-64 requires the `vendor-agent` feature and
+supports the main stream of a camera or a [selected recorder channel](sesame-dvr-api.ru.md#dahua-auto-register).
+
 ### Live Viewing
 
 Browser playback options include:
@@ -92,6 +104,16 @@ WebRTC can be enabled or disabled independently for each stream. When long-term
 recording is not required, Sesame DVR keeps only a short bounded live buffer for
 Live HLS and other live use cases. Depending on configuration, the buffer can
 reside on disk or in memory; this does not change the playback contract.
+
+Each stream has separate controls for HLS, LL-HLS, WebRTC, MP4, JPEG, the
+embedded player and the playback API. RTSP output has its own settings.
+VLC and set-top boxes can receive continuous MPEG-TS over HTTP at
+`/<stream>/mpegts` for multicast passthrough and streams with video transcoding or AAC encoding.
+This requires HLS to be enabled and the video to be unencrypted.
+
+Administrators can set the Auth Backend URL per stream, template or server.
+The DVR can check tokens for HLS segments and recheck permissions for WebRTC
+and RTSP viewers whose access is tied to a session.
 
 ### Video Archive
 
@@ -127,6 +149,10 @@ only the latest MP4 and JPEG previews and replaces them with newer ones.
 
 ### Storage and Scaling
 
+Camera indexes, events and volume metadata can reside on an SSD while video
+remains on HDDs. The default directory applies to new streams and volumes.
+Existing camera metadata can be moved while recording continues.
+
 A standard installation uses `SingleVolume`; the default archive is located at
 `/var/dvr/segments`. Large installations can use `MultiVolume`, where several
 storage volumes remain online at the same time and new segments are distributed
@@ -151,9 +177,15 @@ during retention, rebuilds, or bulk deletion.
 
 ### Archive Export
 
-Users can select an archive interval and export it as an MP4 file. This is useful
-for providing footage to a customer, security team, or technical support, or for
-preserving evidence of an event.
+The player exports up to an hour of archive as one MP4. It splits longer
+intervals at clock-hour boundaries. Users can download individual files or
+all parts. If some segments are missing or unreadable, the DVR exports
+available footage and logs the skipped count. The MP4 can be shorter than
+the selected interval.
+
+With compatible versions of SesamePortal and SesameDVR, administrators can
+enable watermarking per camera. The DVR embeds the viewer's login in the
+downloaded archive or timelapse MP4. The original recording stays unchanged.
 
 ### Encrypted Streams
 
@@ -249,6 +281,11 @@ systems, billing platforms, CRM systems, and industry-specific applications.
 
 ### Monitoring and Diagnostics
 
+The overview compares actual and expected numbers of streams receiving video
+and recording. Alerts link to the affected streams or volumes. Administrators
+can track GPU, NVENC and NVDEC utilization, frame rate and lag per transcoded
+channel.
+
 The dashboard displays the current server state and metric history. It includes
 CPU, memory, disk, network, ingest load, stream status, process, client session,
 and log information.
@@ -259,11 +296,8 @@ and playback tokens and supports `disabled`, `none`, `bearer`, and `basic`
 modes. This makes it possible to connect Prometheus, Grafana, and alert rules
 without giving the monitoring system a management token.
 
-For large installations, the dashboard also exposes the state of Native IO
-Gateway, RawFileIO, Disk IO pressure, DeleteQueue, materializer backlog,
-materialization lag, cache hit rate, and BEAM scheduler pools. Expensive
-diagnostic sections are loaded manually through a debug snapshot so regular
-dashboard refreshes do not create additional production load.
+On-demand diagnostics show disk load, the size of the deletion queue,
+and the delay in updating archive indexes.
 
 This information helps an administrator quickly determine whether a problem is
 caused by a camera, network access, disk, CPU, ffmpeg/ingest, or overall server
@@ -283,12 +317,18 @@ explicit Sesame DVR domain is provided.
 
 ### Licensing and Updates
 
+The `sesame-dvr-reload` command reads the JSON configuration again, restarts
+affected streams and reports settings that require a service restart. Before
+a full update, the DVR checks RTMP module compatibility with the installed
+nginx version. After support confirms a license rebind, administrators can
+restore service from the panel.
+
 A protected installation is activated with a license key through the license
 server. The license is bound to the server and defines limits such as the number
 of cameras, expiration date, maximum retention, and maximum number of active
 playback client users. A playback client user is identified by the combination
-of the client IP address and `User-Agent`; the limit applies to both HLS and
-WebRTC access.
+of the client IP address and `User-Agent`. The limit covers HLS, WebRTC and
+MPEG-TS over HTTP.
 Additional capabilities, including encrypted archives and DVR failover, are
 enabled by separate license features.
 
@@ -298,15 +338,9 @@ Use the standard command to update an installed system:
 sudo sesame-dvr-update
 ```
 
-The updater downloads a published protected artifact and applies it without
-building the project from source on the customer's server.
-
-For a narrow class of BEAM-only fixes, Sesame DVR can publish a separate
-`beam_hot_patch` artifact. It can be applied without restarting
-`sesame-dvr.service`, but only to explicitly allowed modules and only when the
-current `buildId` matches the manifest `fromBuildId`. A full release update
-remains the primary and mandatory path for NIF/native code, frontend assets,
-systemd or installer changes, launch configuration, and state migrations.
+The updater downloads a ready-to-install release. When a compatible fix is
+available, the panel offers an update without a restart. Schedule a full
+update for a time when a brief recording interruption is acceptable.
 
 ## Typical Workflow
 
@@ -355,9 +389,9 @@ Sesame DVR is not a general-purpose video analytics system. It does not perform
 face, license plate, object, or behavioral recognition without external
 integrations.
 
-WebRTC playback does not transcode video and therefore depends on the codec
-support of the particular stream and browser. HLS playback is available when a
-WebRTC scenario is not supported.
+WebRTC passes video to each viewer without an extra encoding step. The browser
+must support the stream's video codec. The DVR can convert AAC or mono RTP L16
+at 8 kHz to G.711 when a viewer connects. HLS is available as a fallback.
 
 Encrypted H.265 support depends on the media capabilities of the browser and
 operating system. Chromium uses ClearKey/EME, while Safari requires an explicitly

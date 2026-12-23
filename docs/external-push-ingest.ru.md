@@ -1,159 +1,62 @@
-# Внешний RTMP push ingest
+# Публикация видео в SesameDVR по RTMP, SRT и RTSP
 
-Документ описывает штатный приём внешнего RTMP publisher в SesameDVR. Это не
-старый контур SRS для live playback: RTMP используется только как входной
-транспорт, а дальше поток обрабатывает обычный native ingest SesameDVR.
+Используйте тип источника `push`, если камеру или кодировщик нужно настроить
+на отправку видео в DVR. Сначала проверьте, что отправителю доступен адрес
+сервера и порт выбранного протокола.
 
-## Поток данных
+## Создание потока
 
-```text
-publisher
-  -> public rtmp://dvr.example.com:1935/push/<stream>?token=<token>
-  -> dedicated nginx-rtmp frontend
-  -> HTTP publish/update/done callbacks в SesameDVR
-  -> local rtmp://127.0.0.1:1935/push/<stream>
-  -> native ingest
-  -> live-buffer / archive / preview / playback
-```
+1. В разделе «Потоки» создайте поток, задайте имя и выберите источник `push`.
+2. Выберите внешнего отправителя (`external`) и транспорт. Задайте настройки
+   архива и права зрителей. Сохраните поток.
+3. Для RTMP или SRT сгенерируйте адрес публикации и передайте его оператору
+   кодировщика по защищённому каналу. Для RTSP укажите путь публикации
+   и способ авторизации в настройках потока.
+4. Запустите отправку. В диагностике потока проверьте входящий битрейт.
+   Откройте плеер и, если включена запись, воспроизведите свежий фрагмент.
 
-RTMP frontend только принимает соединение и держит live stream. Авторизация,
-выбор потока, lifecycle push session и ingest принадлежат SesameDVR.
+| Транспорт | Порт по умолчанию | Что указать на отправителе |
+| --- | --- | --- |
+| RTMP | TCP 1935 | Адрес сервера и ключ потока либо полный адрес публикации. Пример формы адреса — `rtmp://dvr.example.org:1935/push/entrance-01?token=<publish-token>`. |
+| SRT | UDP 10080 | Адрес, порт и `streamid` из выданной ссылки. Сохраните все параметры при переносе в настройки отправителя. |
+| RTSP | TCP 8554 | Адрес с настроенным путём и данными авторизации. Отправитель должен поддерживать `ANNOUNCE`, `SETUP` и `RECORD` с RTP/RTCP через TCP. |
 
-## Установка
+Фактические адреса и порты зависят от конфигурации сервера.
+Для RTSP используйте отдельный путь для каждого источника. На одном
+адресе публикации одновременно работает один отправитель.
 
-Protected installer по умолчанию:
+## Настройка через API
 
-- устанавливает Debian/Ubuntu packages `nginx` и `libnginx-mod-rtmp`;
-- создаёт отдельный однопроцессный RTMP nginx;
-- создаёт и включает `sesame-dvr-rtmp.service`;
-- записывает public и local RTMP base URL в runtime environment;
-- открывает локальный TCP `1935` через активный `ufw` или `iptables`;
-- проверяет systemd unit, nginx config и local listener в post-install smoke;
-- сохраняет и восстанавливает RTMP config/unit при update rollback;
-- удаляет managed unit, config и firewall rule при uninstall.
-
-Основные managed paths:
-
-```text
-/etc/sesame-dvr/rtmp-nginx.conf
-/etc/systemd/system/sesame-dvr-rtmp.service
-/etc/sesame-dvr/sesame-dvr.env
-```
-
-Имя environment-файла может отличаться при нестандартном install layout.
-Installer записывает в него:
-
-```text
-SESAME_DVR_RTMP_PUBLISH_BASE_URL=rtmp://<public-host>:1935/push
-SESAME_DVR_RTMP_PULL_BASE_URL=rtmp://127.0.0.1:1935/push
-```
-
-Dedicated nginx намеренно имеет `worker_processes 1`: live stream state
-`nginx-rtmp` является worker-local. Смешивание RTMP application с
-многопроцессным HTTP nginx приводило бы к ситуации, когда publisher и local
-pull попали в разные workers. Один worker имеет `16384` connections и
-`LimitNOFILE=65535`, чтобы publisher и local pull для тысяч потоков не упёрлись
-в стандартный nginx limit.
-
-Если `nginx` был установлен только ради RTMP и HTTP `--publish-service` не
-запрошен, bootstrap отключает автоматически запущенный основной `nginx.service`.
-Существующий до установки nginx installer не отключает.
-
-Если RTMP обслуживает отдельный внешний frontend, отключите managed frontend
-явно:
-
-```bash
-sudo sesame-dvr-update --no-rtmp-service
-```
-
-Для установки/repair доступны параметры:
-
-```text
---rtmp-service
---no-rtmp-service
---rtmp-service-name <name>
---rtmp-port <port>
---rtmp-nginx-config <path>
-```
-
-Cloud firewall, security group и NAT installer изменить не может. В них нужно
-разрешить входящий TCP `1935` или выбранный `--rtmp-port`.
-Public host берётся из `--publish-server-name`, затем из host FQDN; если FQDN
-нет, используется первый адрес хоста.
-
-## Настройка потока через UI
-
-1. Создайте или откройте поток в разделе `Потоки`.
-2. Выберите тип источника `push`.
-3. Выберите publisher `external`.
-4. Сохраните поток.
-5. Нажмите `Сгенерировать publish URL`.
-6. Передайте полученный URL внешней камере или encoder-у.
-
-URL имеет вид:
-
-```text
-rtmp://dvr.example.com/push/camera-1?token=<publishToken>
-```
-
-Token принадлежит конкретному push stream. Его ротация инвалидирует старый
-publish URL.
-
-## Callback API
-
-Managed frontend вызывает локальный SesameDVR API:
-
-```text
-POST /api/push-ingest/rtmp/publish
-POST /api/push-ingest/rtmp/update
-POST /api/push-ingest/rtmp/done
-```
-
-`publish` авторизует stream/token. Non-2xx запрещает публикацию. `update`
-обновляет session heartbeat/statistics, `done` закрывает session.
-
-## Readiness в UI и API
-
-SesameDVR проверяет local pull listener низкочастотно и хранит результат в
-маленьком runtime snapshot. Статус каждого push-потока содержит `frontend`:
+Пример тела `POST /api/streams` для внешнего кодировщика RTMP.
+Права на просмотр наследуются из настроек сервера.
 
 ```json
 {
-  "transport": "rtmp",
-  "ready": true,
-  "host": "127.0.0.1",
-  "port": 1935,
-  "reason": null,
-  "checkedAtUnix": 1784023200
+  "name": "entrance-01",
+  "sourceType": "push",
+  "push": {
+    "publisherKind": "external",
+    "transport": "rtmp",
+    "streamName": "entrance-01"
+  },
+  "archiveEnabled": true,
+  "retentionDays": 7
 }
 ```
 
-Если listener недоступен, UI показывает `RTMP frontend недоступен` и причину.
-Проверка не выполняет TCP connect для каждой камеры и каждого `/api/streams`:
-один cached snapshot обновляется раз в несколько секунд.
+Для выдачи нового токена RTMP или SRT используйте
+`POST /api/streams/{name}/push-token/rotate` с токеном управления DVR.
+После ротации обновите адрес на отправителе. Старый токен утратит силу.
+Для серверного приложения см. [параметры запроса и авторизацию](sesame-dvr-api.ru.md#первый-запрос).
 
-## Проверка на сервере
+## Если видео не поступает
 
-```bash
-sudo systemctl status sesame-dvr-rtmp --no-pager
-sudo nginx -t -c /etc/sesame-dvr/rtmp-nginx.conf
-sudo ss -ltnp 'sport = :1935'
-sudo journalctl -u sesame-dvr-rtmp -n 100 --no-pager
-grep '^SESAME_DVR_RTMP_' /etc/sesame-dvr/sesame-dvr.env
-```
-
-Проверка публикации с `ffmpeg`:
-
-```bash
-ffmpeg -re -i input.mp4 -c copy -f flv \
-  'rtmp://dvr.example.com/push/camera-1?token=<publishToken>'
-```
-
-После подключения в UI должны появиться активная push session, входящие bytes
-и обычный native ingest status. Неверный token должен завершаться отказом
-publish.
-
-## SRT
-
-SRT push использует native `SrtRouter` и не зависит от nginx-rtmp service.
-Параметр `--no-rtmp-service` отключает только RTMP frontend, не SRT router.
+- Проверьте адрес сервера, сетевой доступ к порту, выбор протокола
+  и совпадение имени потока.
+- Для RTMP посмотрите состояние модуля в панели DVR. Если модуль
+  отсутствует или несовместим, откройте инструкцию из предупреждения.
+- Для SRT проверьте `streamid`. Для RTSP сверьте полный путь, включая
+  параметры запроса, и убедитесь, что тот же адрес не занят.
+- Проверьте время последнего подключения и журнал потока
+  через `GET /api/streams/{name}/logs`. Перед отправкой журнала
+  в поддержку удалите из него токены и пароли.
