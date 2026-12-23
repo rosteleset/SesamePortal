@@ -6,6 +6,8 @@ SesamePortal is a local PHP surveillance portal for SesameDVR installations. It
 manages DVR servers, users, groups, cameras, per-user playback tokens, favorites,
 and provides camera list, map and saved video wall pages backed by a SesameDVR auth backend.
 
+Download the [illustrated SesameDVR and SesamePortal administrator guide in Russian](docs/buyer-guide/index.html) and open the HTML file in a browser. It includes setup instructions, camera compatibility and feature history.
+
 On cameras with the viewer watermark enabled, a supporting SesameDVR also burns
 the authenticated Portal login into downloaded archive MP4s using the camera's
 watermark intensity. Upgrade DVR nodes before Portal: an older DVR never requests
@@ -326,7 +328,6 @@ Additional SesameDVR documentation:
 - [SesameDVR HTTP API reference (RU)](docs/sesame-dvr-api.ru.md)
 - [SesameDVR storage configuration (RU)](docs/dvr-storage-configuration.ru.md)
 - [SesameDVR Prometheus / OpenMetrics endpoint (RU)](docs/prometheus-metrics-endpoint.ru.md)
-- [SesameDVR BEAM hot patch manifest (RU)](docs/beam-hot-patch-manifest.ru.md)
 - [SesameDVR DVR-side failover runbook (RU)](docs/dvr-cluster-failover-runbook.ru.md)
 
 ## CLI

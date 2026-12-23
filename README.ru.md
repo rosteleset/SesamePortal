@@ -7,6 +7,8 @@ SesameDVR. Он управляет DVR-серверами, пользовате�
 персональными playback-токенами, избранным и предоставляет режимы просмотра
 камер в списке, на карте и на сохранённых видеостенах через auth-backend для SesameDVR.
 
+[Руководство администратора SesameDVR и SesamePortal](docs/buyer-guide/index.html) содержит обзор возможностей, пошаговые инструкции со скриншотами, перечень совместимых камер и хронологию SesameDVR. Сохранённый HTML-файл открывается в браузере без подключения к серверу.
+
 Если для камеры включён водяной знак, совместимый SesameDVR встраивает логин
 пользователя в кадры скачиваемого архивного MP4 с заданной для камеры
 интенсивностью. Сначала обновите DVR, затем Portal: старый DVR не запрашивает
@@ -322,7 +324,6 @@ curl -fsSL https://license.sesameware.com/sesame-dvr-artifacts/bootstrap-trial-i
 - [HTTP API SesameDVR](docs/sesame-dvr-api.ru.md)
 - [Настройка DVR-хранилища SesameDVR](docs/dvr-storage-configuration.ru.md)
 - [Prometheus / OpenMetrics endpoint SesameDVR](docs/prometheus-metrics-endpoint.ru.md)
-- [BEAM hot patch manifest SesameDVR](docs/beam-hot-patch-manifest.ru.md)
 - [Runbook DVR-side failover SesameDVR](docs/dvr-cluster-failover-runbook.ru.md)
 
 ## CLI

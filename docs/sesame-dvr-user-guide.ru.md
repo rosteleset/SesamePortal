@@ -4,9 +4,7 @@
 добавление камер, просмотр live/архива, ONVIF-события, управление хранилищем,
 обновления, диагностику и типовые неисправности.
 
-Руководство рассчитано на администратора сервера и оператора системы. Оно не
-заменяет внутренние runbook-документы для сборки protected artifacts и
-администрирования license server.
+Руководство рассчитано на администратора сервера и оператора системы.
 
 ## Содержание
 
@@ -64,7 +62,8 @@ web-интерфейс администратора.
 - исходящий HTTPS к `https://license.sesameware.com` и
   `https://license-2.sesameware.com`;
 - достаточная пропускная способность сети до камер;
-- отдельный диск или раздел под архив желательно монтировать в `/var/dvr`.
+- каталог архива с правами чтения и записи для службы SesameDVR. Точку монтирования
+  архивного диска выбирает администратор сервера.
 
 Для публичного доступа DNS A/AAAA запись домена должна указывать на сервер. Все
 необходимые правила firewall перечислены в следующем разделе.
@@ -183,10 +182,9 @@ curl -fsSL https://license.sesameware.com/sesame-dvr-artifacts/bootstrap-protect
 - определяет ОС и архитектуру;
 - скачивает подходящий protected artifact;
 - активирует лицензию через license server;
-- при необходимости ждёт сборки per-instance anchor;
 - устанавливает приложение в `/opt/sesame-dvr`;
 - создаёт state directory `/var/lib/sesame-dvr`;
-- создаёт архивный root `/var/dvr`;
+- создаёт корневой каталог архива (по умолчанию `/var/dvr`);
 - устанавливает systemd service `sesame-dvr`;
 - устанавливает support tools в `/usr/local/sbin`;
 - при `--publish-service` настраивает nginx;
@@ -237,8 +235,8 @@ https://<domain>/admin?token=...
 
 - `Потоки` - список камер, управление потоками, live/archive playback, ffprobe
   и логи выбранного потока.
-- `Мониторинг` - текущие метрики и графики CPU, памяти, дисков, сети, ingest,
-  BEAM/runtime и процессов.
+- `Мониторинг` - текущие метрики и графики CPU, памяти, дисков, сети,
+  приёма видео и процессов.
 - `Журналы` - общий журнал событий Sesame DVR с фильтрами по уровню и source.
 - `Клиенты` - активные playback client users, WebRTC-сессии и недавние
   HLS-клиенты.
@@ -256,20 +254,20 @@ https://<domain>/admin?token=...
 
 - `Имя` - стабильный идентификатор камеры в URL и архиве. Используйте латиницу,
   цифры, дефис или подчёркивание.
-- `Тип источника` - `direct` для RTSP/HTTP, `udp_multicast` для UDP multicast,
-  `udp_multicast_passthrough` для TS/UDP multicast без перекодирования,
+- `Тип источника` - `direct` для RTSP/HTTP, `udp_multicast` для приёма multicast,
+  `udp_multicast_passthrough` для MPEG-TS без перекодирования,
   `push` для RTMP/SRT push, `image` для статического JPEG-источника,
-  `video_file` для зацикленного MP4/WebM или `hls_passthrough` для HLS без
-  обычного archive transcode pipeline.
+  `video_file` для зацикленного MP4/WebM или `hls_passthrough` для HLS
+  с готовыми сегментами MPEG-TS.
 - `Source` - RTSP/URL источника, например
   `rtsp://user:password@10.0.0.10:554/stream1`. Для `udp_multicast` используйте
   URL вида
   `udp://@239.10.10.10:5000?localaddr=192.168.0.1&overrun_nonfatal=1&fifo_size=5000000`.
-  Для `udp_multicast_passthrough` используйте такой же UDP multicast URL; сервер
-  принимает MPEG-TS, режет его в TS/HLS сегменты без изменения A/V кодеков и
-  хранит/отдаёт их тем же HLS passthrough path. Для `hls_passthrough` укажите
-  HLS URL со схемой `http://`, `https://` или `hls://`. Для `image` и
-  `video_file` это путь к загруженному файлу в `dvrRoot/static-sources`; после
+  Для обоих типов multicast используйте `udp://` для обычного MPEG-TS или
+  `rtp://` для MPEG-TS в пакетах RTP. В режиме passthrough кодеки сохраняются.
+  Для `hls_passthrough` укажите URL плейлиста (`http://`, `https://` или `hls://`).
+  Если в плейлисте сегменты fMP4, выберите `direct` и укажите HTTP(S)-адрес.
+  Для `image` и `video_file` это путь к файлу в `dvrRoot/static-sources`. После
   загрузки к нему может добавляться version query, чтобы running-поток
   перезапустился при замене файла.
 - `JPEG файл` - файл, который web UI загружает на сервер для `sourceType=image`;
@@ -299,7 +297,7 @@ https://<domain>/admin?token=...
 - `Authorization`:
   - `none` - playback endpoints доступны без token;
   - `static` - playback требует query `?token=<token>`;
-  - `auth backend` - доступ проверяется внешним backend URL из global config.
+  - `auth backend` - доступ проверяет внешняя служба авторизации.
 - `Disable audio` - отключает аудио в ingest/playback для потока.
 - `Enabled` - поток включён в config и должен запускаться после старта сервиса.
 
@@ -411,6 +409,37 @@ srt://dvr.example.com:10080?mode=caller&transtype=live&pkt_size=1316&streamid=se
 [Сетевые порты и firewall](#сетевые-порты-и-firewall). SRT защищает участок
 доставки publisher/agent -> SesameDVR, но не является локальным
 store-and-forward буфером и не исправляет проблемы RTSP-участка камера -> agent.
+
+### Выходы и авторизация
+
+Выберите шаблон в форме создания камеры до первого сохранения. В разделе
+`Настройки → Выходы` включите нужные способы выдачи. Для встроенного плеера
+включите сам плеер, API просмотра и HLS. Для эфира можно дополнительно включить
+WebRTC и LL-HLS. MP4 отвечает за выгрузку и видеопревью, JPEG — за снимки.
+RTSP настраивается отдельно. [Пример настройки](buyer-guide/index.html#first-camera).
+
+В режиме `authBackend` DVR ищет URL в настройках потока, затем шаблона, затем
+сервера. Чтобы DVR проверял токен при выдаче сегментов HLS, включите на сервере
+`segmentTokenAuthEnabled` и проверьте поддержку `auth_request` в nginx.
+Срок кеширования разрешений задаёт `authBackendCacheTtlSeconds` (по умолчанию
+60 секунд). Для WebRTC и RTSP с привязкой к сессии отзыв разрешения завершает
+просмотр при повторной проверке.
+
+### Транскодирование и выдача MPEG-TS
+
+Для потока или шаблона задайте H.264 или HEVC, профиль, уровень, разрешение,
+частоту кадров, режим CBR/VBR и битрейт. Для чересстрочного видео доступны
+деинтерлейсинг с обычной или удвоенной частотой и обработка на NVIDIA.
+Для WebRTC оставьте режим IP без B-кадров. При передаче multicast можно
+сохранить исходный звук MP2. Для кодирования AAC доступны 8, 16, 24 и 48 кГц.
+Режим `copy_aac_webrtc_g711` сохраняет AAC в архиве и HLS и формирует G.711
+при подключении зрителя WebRTC.
+
+Для VLC или ТВ-приставки откройте `https://video.example.org/demo/mpegts`,
+заменив `demo` именем потока. Непрерывная выдача доступна для multicast
+в режиме passthrough и для потоков `direct`, `udp_multicast`, `push`, `video_file`
+с транскодированием видео или кодированием AAC. Включите HLS и проверьте,
+что поток не зашифрован. Запись архива для этого не требуется.
 
 ### Действия с потоком
 
@@ -544,7 +573,7 @@ encrypted HLS.
 Новый WebRTC viewer ждёт ближайший keyframe. Сейчас WHEP PLI не передаётся
 обратно Agent, поэтому начальная задержка может достигать длины GOP камеры.
 
-HLS и WebRTC также учитывают лицензионный лимит активных playback client users.
+Лицензионный лимит активных зрителей действует для HLS, WebRTC и MPEG-TS по HTTP.
 Если лимит исчерпан, новый клиент получит ошибку `max_client_users_exceeded`,
 а уже активные клиенты продолжат работать.
 
@@ -563,9 +592,15 @@ HLS и WebRTC также учитывают лицензионный лимит 
 
 ### MP4 export
 
-Выберите диапазон времени в embed-плеере и используйте download/export. Export
-собирает MP4-файл из архивных сегментов. Временные export-файлы автоматически
-очищаются после короткого времени.
+Выберите интервал в плеере и нажмите кнопку скачивания. До часа включительно
+получится один MP4. Более длинный интервал плеер разбивает по границам часов.
+Выберите отдельные части или скачайте все. Если запись прерывалась или часть
+сегментов не читается, проверьте журнал DVR. Сервер укажет число пропущенных
+фрагментов, а длительность MP4 может оказаться меньше выбранной.
+
+Для персональной маркировки включите водяной знак в карточке камеры Portal.
+В совместимых версиях Portal и DVR логин зрителя попадёт в кадры экспортируемого
+архива или таймлапса. [Пример выгрузки](buyer-guide/index.html#archive-export).
 
 ### Preview
 
@@ -614,51 +649,34 @@ ONVIF events хранятся отдельно от видеоархива, по
 
 ## Агенты
 
-Раздел `Агенты` используется для удалённых объектов, где SesameDVR не имеет
-прямого доступа к локальным RTSP/ONVIF-камерам или где удобнее поставить
-небольшой SesameAgent внутри локальной сети объекта.
+Для камер Dahua с Auto Register настройте шлюз NetSDK на Linux x86-64
+с лицензией `vendor-agent`. Укажите Device ID камеры и её учётные данные,
+на камере задайте адрес и порт регистрации. После подключения создайте поток.
+По умолчанию DVR принимает основной поток первого канала. Для регистратора
+с поддержкой нескольких входов [укажите номер канала](sesame-dvr-api.ru.md#dahua-auto-register)
+и создайте отдельный поток для каждого входа. Специальная прошивка не требуется.
 
-В разделе можно:
+Для Tantos TSi-E2FP агент IPEYE RC1 прошёл испытание в эмуляторе. Установка
+на физическую камеру ещё не подтверждена. Перед выбором образа сверьте
+[модель и аппаратную ревизию](buyer-guide/camera-compatibility.ru.md).
 
-- создать одноразовое pairing invitation и передать его владельцу агента;
-- включить, отключить, удалить агента или полностью отозвать pairing;
-- проверить online/offline статус, capabilities и последнюю активность агента;
-- посмотреть потоки, которые агент сам настроил и анонсировал;
-- явно связать announced stream с заранее созданным push stream SesameDVR;
-- проверить transport и точное совпадение encryption policy/recipients;
-- отдельно сохранить management credential и повысить текущую session до
-  `managed`;
-- только в `managed` получить snapshot, запустить ONVIF scan, запросить
-  diagnostics/log tail или изменить локальный stream.
+### Подключение SesameAgent
 
-Владелец агента импортирует invitation через локальный UI и сверяет
-TLS/SPKI fingerprint. После pairing агент сам подключается к SesameDVR по
-`/agent/v2/connect`. Каждое соединение начинается в базовом режиме:
-SesameDVR принимает inventory, ONVIF events и publish requests, но не управляет
-локальной конфигурацией. Remote management включается владельцем агента
-отдельно и действует только после дополнительной авторизации текущей session.
+Для подключения объекта за NAT установите SesameAgent в локальной сети
+камер. На DVR требуется опция `edge_agent`.
 
-Локально enabled stream сам запрашивает short-lived scoped grant и публикует
-media через RTMP/FLV или SRT/MPEG-TS. Grant выдаётся только при наличии явного
-binding `agentId + localStreamId -> serverStreamName` и совпадении revision,
-transport и encryption policy. Для encrypted stream downgrade в clear mode
-запрещён. RTSP/ONVIF credentials, private recipient keys и clear CEK не
-передаются SesameDVR.
+1. В разделе «Агенты» создайте одноразовое приглашение и передайте его
+   владельцу объекта. Укажите адрес DVR, доступный из сети агента.
+2. Владелец объекта вводит приглашение в локальном интерфейсе агента.
+   Проверьте в DVR, что агент подключился и передал список потоков.
+3. Подготовьте на DVR поток типа `push` для агента. Свяжите его с локальным
+   потоком. Проверьте совпадение транспорта и параметров шифрования.
+4. Включите публикацию на агенте. Проверьте эфир и свежую запись в DVR.
 
-Подробная процедура настройки и модель безопасности описаны в
-[`sesame-agent-architecture.ru.md`](sesame-agent-architecture.ru.md), wire/API
-contract - в [`edge-agent-api.ru.md`](edge-agent-api.ru.md).
-
-Если для SRT agent stream включён `archiveEncryption.mode=passthrough_cbcs` и
-WebRTC, Agent не устанавливает отдельное соединение с каждым viewer. Он шифрует
-encoded frames один раз и отправляет один дополнительный stream
-`<streamName>~frame-e2ee`; fan-out, ICE и SRTP для всех browser clients выполняет
-SesameDVR. Поэтому рост числа зрителей не увеличивает количество media uplinks
-с объекта. Native SFrame RTP path можно выбрать отдельно через
-`SESAME_DVR_LIVE_WEBRTC_E2EE_MODE=sframe`.
-
-Функциональность SesameAgent включается лицензией. Если feature не включена,
-раздел `Агенты` и соответствующие API будут недоступны.
+Для удалённых команд владелец объекта отдельно разрешает управление.
+После переподключения повторно авторизуйте сеанс управления.
+[Создание приглашения и привязки через API](sesame-dvr-api.ru.md#sesameagent-v2)
+описано в справочнике интегратора.
 
 ## Клиенты
 
@@ -680,23 +698,20 @@ Playback client user считается по сочетанию IP-адреса 
 
 ### Мониторинг
 
-Раздел `Мониторинг` показывает:
+Откройте `Мониторинг → Обзор` и сравните число принимаемых и записываемых
+потоков с ожидаемым. Нажмите «Нет ожидаемой записи», чтобы открыть список
+камер без записи. Сверьте входящий битрейт в диагностике камеры и состояние
+томов в `Мониторинг → Хранилище`. [Пошаговая проверка](buyer-guide/index.html#recording-monitoring).
 
-- CPU всего и CPU Sesame DVR;
-- отдельную нагрузку ingest, ONVIF, nginx и BEAM runtime;
-- память процесса и системы;
-- диски и storage volumes;
-- сеть;
-- ingest-процессы;
-- BEAM profile и top runtime consumers;
-- Native IO Gateway, RawFileIO, Disk IO pressure и DeleteQueue;
-- backlog/lag внутренних HIDX/CIDX/PIDX materializer-ов;
-- статистику hot caches для индексов, recording status и timelapse ranges.
+Для транскодируемых каналов проверьте FPS, отставание, загрузку GPU, NVENC
+и NVDEC. При настройке NVENC можно выбрать наименее загруженную видеокарту.
+В Debug различайте объём, поставленный в очередь удаления за последний цикл,
+и суммарный объём фактически удалённых данных.
 
-Обычный polling Dashboard должен оставаться дешёвым. Расширенные storage/BEAM
-диагностические секции обновляются через debug diagnostics/manual snapshot:
-это позволяет смотреть Native IO, RawFileIO, BEAM dirty schedulers и подробные
-кеши без постоянной нагрузки на production-сервер.
+Сравните загрузку CPU, памяти, дисков и сети с обычными значениями за тот
+же период. Расширенная диагностика по запросу показывает, какие процессы
+создают нагрузку, как быстро освобождается место и с какой задержкой
+обновляются индексы.
 
 Если CPU вырос, сначала проверьте:
 
@@ -706,11 +721,8 @@ Playback client user считается по сочетанию IP-адреса 
 - не идёт ли rebuild/audit catalog;
 - не перегружен ли диск.
 
-На крупных RTSP/TCP инсталляциях также проверьте системный `irqbalance`.
-Для узлов с сотнями native ingest-потоков он должен быть установлен, включён
-и активен. На `sesamedvr-node1` включённый `irqbalance` не убрал все пики
-ingest CPU, но улучшил ровность нагрузки после стабилизации, перераспределив
-сетевые IRQ между CPU:
+Если на сервере с большим числом потоков RTSP/TCP нагрузка распределена
+между ядрами неравномерно, проверьте состояние службы `irqbalance`.
 
 ```bash
 systemctl is-active irqbalance
@@ -798,8 +810,7 @@ scrape_configs:
 - срок действия;
 - лимиты потоков, retention и playback client users;
 - fingerprint;
-- lease status и срок действия lease;
-- детали license/anchor.
+- статус и срок действия текущего разрешения на работу сервера (lease).
 
 Кнопка `Renew` принудительно обновляет lease с license server. Runtime обычно
 обновляет lease сам по расписанию.
@@ -812,13 +823,19 @@ scrape_configs:
 - состояние update launcher;
 - лог сервиса обновления.
 
-Кнопки:
+Нажмите `Проверить`, чтобы узнать доступную версию. Кнопка `Обновить`
+запускает полное обновление с перезапуском службы. Если для вашей версии
+доступно исправление без перезапуска, его можно применить отдельно.
 
-- `Проверить` - запросить актуальную доступную версию;
-- `Обновить` - запустить штатное обновление через `sesame-dvr-update.service`.
+Следите за журналом обновления. После перезапуска дождитесь подключения
+панели к серверу и проверьте версию и состояние записи.
 
-Во время обновления UI показывает журнал. На этапе рестарта сервиса страница
-должна дождаться возврата API и затем показать новую версию или ошибку.
+При смене идентификатора сервера дождитесь подтверждения перепривязки
+лицензии службой поддержки и выполните восстановление в панели. Если DVR
+сообщает об отсутствии или несовместимости RTMP-модуля nginx, откройте
+инструкцию из предупреждения. При полном обновлении DVR подбирает или
+собирает модуль до остановки потоков. При установке и обновлении защищённой
+сборки проверяется доступ к записанному архиву через публичный nginx.
 
 ## Хранилище архива
 
@@ -830,53 +847,23 @@ Sesame DVR поддерживает два режима:
 При отсутствии блока `storage` система работает как `SingleVolume` с volume
 `default` и root, равным `dvrRoot`.
 
-### Основные каталоги на volume
+В `Настройки → Хранилище → Индексы и события` можно задать каталог на SSD
+для новых потоков и томов. Для существующих объектов запустите перенос
+отдельно. При переносе индексов камеры запись продолжается, видео остаётся
+на архивном диске. См. [настройку томов](buyer-guide/index.html#initial-setup)
+и [описание размещения данных](dvr-storage-configuration.ru.md).
 
-Для каждого volume внутри root могут находиться:
+### Проверка записи после смены тома
 
-- `segments` - архивные self-initializing fMP4 сегменты;
-- `segments/<camera>/<YYYY>/<MM>/<DD>/<HH>/.hour_index*.hidx` - primary
-  per-hour индекс сегментов для конкретного часа;
-- `previews` - cache preview, а также per-hour preview рядом с segment shard;
-- `timelapse` - готовые timelapse HLS/fMP4 chunks и manifest;
-- `.sesame-dvr/camera_indexes/.../*.cidx` - производные индексы камеры;
-- `.sesame-dvr/volume_write_state.term` - состояние cursor записи.
+Перед отключением записи на одном из дисков убедитесь, что есть другой
+доступный для записи том. DVR завершит текущий фрагмент на прежнем диске,
+а следующие запишет на новый. Для проверки откройте архив за период,
+в который вы переключили запись. Убедитесь, что видео воспроизводится
+до и после переключения.
 
-Runtime source of truth — Actual HIDX/CIDX/PIDX; `*.hidx`, `*.cidx` и `*.pidx`
-являются их disk mirrors. Отдельного volume-level index file нет. Для admin
-storage map сводка строится transient из списка настроенных камер и CIDX Actual.
-
-### Индексы и материализация
-
-Обновление индексов идёт внутри Actual:
-
-1. Commit нового сегмента атомарно обновляет HIDX Actual и CIDX Actual.
-2. HIDX materializer применяет HIDX Actual vs DiskMirror diff.
-3. CIDX materializer независимо применяет CIDX Actual vs DiskMirror diff.
-
-Такой pipeline отделяет запись сегмента от durable index IO.
-На Dashboard в debug diagnostics можно смотреть pending/lag materializer-ов и
-максимальное отставание materialization pipeline от физической записи сегмента.
-
-Retention planner ставит устаревшие файлы и часовые директории в `DeleteQueue`.
-Физическое удаление выполняется через общий IO pipeline; после удаления
-индексы получают feedback/tombstones, чтобы уже удалённые часы не попадали в
-планировщик повторно.
-
-### Timelapse на диске
-
-Raw fMP4 timelapse frames используются как staging, а не как playback-источник.
-Когда накопилось достаточно кадров для одного ускоренного HLS chunk, фоновая
-задача собирает chunk, атомарно кладёт его в timelapse storage, обновляет
-metadata/HourIndex и manifest, а raw staging удаляет. Поэтому запрос
-`/<camera>/timelapse.m3u8` читает готовый manifest и не должен каждый раз
-обходить архив или строить playlist заново.
-
-Новые segments пишутся на volume, выбранный текущей write policy. Если запись
-на volume выключается, уже открытый segment завершается штатно, а следующие
-segments переходят на другой writable volume. Сводка archive status в списке
-потоков берётся из catalog summaries и не должна блокироваться медленными
-проверками каждого каталога.
+Срок хранения определяет, когда запись подлежит удалению. Место на диске
+освобождается постепенно. Если свободный объём не растёт, проверьте очередь
+удаления и нагрузку на диск в разделе мониторинга.
 
 ### Политики записи
 
@@ -888,21 +875,23 @@ segments переходят на другой writable volume. Сводка arch
 
 `Scope`:
 
-- `camera` - отдельный cursor на каждую камеру. Это режим по умолчанию и
-  лучший выбор, если нужно при отказе одного из `n` дисков потерять примерно
-  `1/n` архива каждой камеры;
-- `global` - один общий cursor на все камеры. Может ровнее распределять
-  мгновенную write-нагрузку, но при отказе тома хуже соответствует цели
-  равномерной потери архива каждой камеры.
+- `camera` («камеры по дискам») — распределяет камеры между доступными
+  томами. При неизменном наборе томов запись камеры идёт на назначенный диск.
+- `camera_segment` («сегменты камеры») — чередует тома для сегментов каждой
+  камеры отдельно.
+- `global` — использует общую очередь томов для всех камер.
 
 `Fallback`:
 
 - пустой - первый writable volume по порядку config;
 - `least_used` - fallback выбирает наименее заполненный writable volume.
 
-`Требовать mountpoint` включает более строгую проверку, что volume действительно
-смонтирован. Это полезно на production-серверах с отдельными дисками, но может
-мешать тестовым конфигурациям с обычными директориями.
+Флажок `Только mountpoint` действует на все тома. Он защищает системный диск
+от записи архива, если выделенный диск не смонтировался. Включите его, если
+в каждой карточке путь под именем тома совпадает с «Точкой монтирования».
+Если диск смонтирован в `/data`, а том использует обычную папку `/data/video`,
+оставьте флажок выключенным. При включённой проверке такой том получит статус
+«оффлайн» и станет недоступен для чтения и записи.
 
 ### Поля volume
 
@@ -976,6 +965,11 @@ segments переходят на другой writable volume. Сводка arch
 
 ## Служебные команды
 
+После правки JSON-конфигурации запустите `sudo sesame-dvr-reload`.
+Команда проверит файл и перечислит изменения. Смена источника или кодека
+перезапустит приём затронутых потоков. Смена отображаемого имени камеры
+сохранит приём. Если нужен перезапуск всей службы, команда сообщит об этом.
+
 ### Systemd
 
 ```bash
@@ -1018,8 +1012,7 @@ sudo sesame-dvr-update --force
 sudo sesame-dvr-repair
 ```
 
-`sesame-dvr-repair` переустанавливает текущий build из artifact index и
-обновляет matching anchor, если он требуется.
+`sesame-dvr-repair` переустанавливает текущую сборку.
 Если публичный доступ был настроен через `--publish-service`, обычный
 `sesame-dvr-update` автоматически обновляет installer-managed nginx site и
 проверяет публичный HLS/DVR segment в smoke.
@@ -1051,8 +1044,6 @@ data.
 - `/var/lib/sesame-dvr/config.json` - конфигурация сервера;
 - `/var/lib/sesame-dvr/sesame-dvr.env` - environment и tokens;
 - `/var/lib/sesame-dvr/license.json` - лицензия;
-- `/var/lib/sesame-dvr/license-lease.json` - online lease;
-- `/var/lib/sesame-dvr/current_anchor.so` - текущий per-instance anchor;
 - `/var/dvr/segments` - видеоархив default SingleVolume layout;
 - `/var/dvr/previews` - preview cache;
 - `/var/dvr/onvif-events` - ONVIF events;
@@ -1114,10 +1105,10 @@ https://dvr.example.com/cam1/live.m3u8?token=<token>
 ### Перейти на MultiVolume
 
 1. Подключите новый диск и создайте root directory.
-2. В `Настройки -> Тома хранения` выберите `MultiVolume`.
-3. Добавьте volume с уникальным `ID` и абсолютным `Root`.
+2. В `Настройки → Хранилище → Тома хранения` нажмите «Добавить том».
+3. Введите имя и абсолютный путь к диску. Сохраните том. DVR назначит ID.
 4. Убедитесь, что volume online и доступен для записи.
-5. Выберите policy, например `round_robin` или `weighted_round_robin`.
+5. Выберите режим `MultiVolume` и политику `round_robin` или `weighted_round_robin`.
 6. Выберите `Scope = сегменты камеры`, если цель - распределять segments каждой
    камеры по всем writable volumes. `Scope = камеры по дискам` закрепляет камеры
    за томами и меньше размазывает архив одной камеры по всем дискам.
@@ -1127,7 +1118,7 @@ https://dvr.example.com/cam1/live.m3u8?token=<token>
 
 ### Вывести volume из записи
 
-1. Откройте `Настройки -> Тома хранения`.
+1. Откройте `Настройки → Хранилище → Тома хранения`.
 2. На нужном volume нажмите `Выключить запись`.
 3. Дождитесь, пока активные записи завершатся.
 4. Убедитесь, что новые сегменты пишутся на другие writable volumes.
@@ -1284,8 +1275,8 @@ sudo sesame-dvr-repair
 
 Проверьте:
 
-- `Настройки -> Тома хранения`;
-- `Мониторинг -> Диски`;
+- `Настройки → Хранилище → Тома хранения`;
+- `Мониторинг -> Хранилище`;
 - retention по камерам;
 - orphan archives;
 - не выключен ли cleaner;
@@ -1296,8 +1287,8 @@ sudo sesame-dvr-repair
 
 ## HTTP endpoints для интеграций
 
-Полный справочник всех HTTP API методов, параметров и payloads:
-[sesame-dvr-api.ru.md](./sesame-dvr-api.ru.md).
+В [справочнике HTTP API](sesame-dvr-api.ru.md) приведены примеры запросов,
+правила авторизации, коды ошибок и параметры внешних интеграций.
 
 Основные playback endpoints:
 
@@ -1355,86 +1346,13 @@ manifest выполняются фоновыми задачами при зап�
 
 Для административного API `GET /api/onvif/devices/:id/events` параметры `page`/`pageSize` и `before`/`after` загружают список кусками. `timelineFrom`/`timelineTo` задают отдельный кусок `timelineEvents`, `timelineCarry=true` добавляет последнее событие перед началом окна для восстановления состояния, а `events=false` отключает выдачу страницы списка и используется для лёгких timeline-only запросов.
 
-Прямые archive/data endpoints:
+Для сегментов HLS используйте полные ссылки из плейлиста, сохраняя параметры
+запроса. Подробнее см. [проверку доступа](sesame-dvr-api.ru.md#доступ-к-сегментам-hls).
 
-```text
-GET /dvr/<camera>/...
-GET /dvr/v/<volume_id>/<camera>/...
-```
-
-Ниже приведена не исчерпывающая выдержка часто используемых административных
-endpoints. Большинство методов `/api/...` требует management token или активную
-admin session; точные требования авторизации и полный список методов приведены
-в [API-справочнике](./sesame-dvr-api.ru.md).
-
-```text
-GET /api/i18n
-GET /api/system/status
-GET /api/system/features
-GET /api/system/version
-GET /api/system/license
-POST /api/system/license/renew
-GET /api/system/update/status
-POST /api/system/update/check
-POST /api/system/update/start
-GET /api/system/update/hot-patch/status
-POST /api/system/update/hot-patch/start
-POST /api/system/update/rollback
-GET /api/config
-GET /api/config/multi-bitrate-streams
-PATCH /api/config
-GET /api/streams
-POST /api/streams
-PUT /api/streams/<name>
-PUT /api/streams/<name>/static-image
-PUT /api/streams/<name>/static-video
-DELETE /api/streams/<name>
-GET /api/push-ingest/sessions
-GET /api/agents
-GET /api/agents/pairing-invitations
-POST /api/agents/pairing-invitations
-GET /api/agents/pairing-invitations/<invitation_id>
-DELETE /api/agents/pairing-invitations/<invitation_id>
-GET /api/agents/<id>
-PATCH /api/agents/<id>
-DELETE /api/agents/<id>
-POST /api/agents/<id>/revoke
-GET /api/agents/<id>/streams
-GET /api/agents/<id>/streams/<stream_id>/snapshot.jpg
-GET /api/agents/<id>/streams/<stream_id>/onvif/events
-GET /api/agents/<id>/bindings
-GET /api/agents/<id>/bindings/<stream_id>
-PUT /api/agents/<id>/bindings/<stream_id>
-DELETE /api/agents/<id>/bindings/<stream_id>
-PUT /api/agents/<id>/management-credential
-DELETE /api/agents/<id>/management-credential
-POST /api/agents/<id>/management-auth
-POST /api/agents/<id>/diagnostics
-GET /api/agents/<id>/logs
-GET /api/agents/<id>/commands
-POST /api/agents/<id>/commands
-POST /api/agent/v2/pair
-GET /agent/v2/connect
-GET /streamer/api/v3/config/stats
-GET /streamer/api/v3/streams
-GET /streamer/api/v3/streams/<name>
-PUT /streamer/api/v3/streams/<name>
-POST /streamer/api/v3/streams/<name>/dvr/export
-GET /metrics
-GET /api/storage/volumes
-GET /api/storage/catalog-jobs/<job_id>
-POST /api/storage/volumes/<volume_id>/audit
-POST /api/storage/volumes/<volume_id>/rebuild-catalog
-POST /api/storage/volumes/<volume_id>/enable
-POST /api/storage/volumes/<volume_id>/disable
-POST /api/storage/volumes/<volume_id>/writable-on
-POST /api/storage/volumes/<volume_id>/writable-off
-POST /api/storage/volumes/<volume_id>/drain
-GET /api/onvif/devices
-POST /api/onvif/devices
-POST /api/onvif/devices/scan
-POST /api/onvif/devices/scan-stream
-```
+Для управления через API используйте токен управления DVR. Начните со
+[списка потоков](sesame-dvr-api.ru.md#первый-запрос). Отдельно описаны
+[шаблоны](sesame-dvr-api.ru.md#шаблоны), [ONVIF и PTZ](sesame-dvr-api.ru.md#onvif-и-ptz),
+[хранилище](sesame-dvr-api.ru.md#хранилище) и [мониторинг](sesame-dvr-api.ru.md#мониторинг).
 
 Совместимый с Flussonic слой доступен по префиксам `/streamer/api/v3/...` и
 `/flussonic/api/v3/...`; оба набора aliases используют тот же management token.
@@ -1444,14 +1362,13 @@ POST /api/onvif/devices/scan-stream
 `X-Management-Token: <token>`. `PUT /streamer/api/v3/streams/<name>` принимает
 Flussonic body, где `inputs[0].url` становится `source`, `disabled` становится
 обратным значением `enabled`, `dvr.expiration` в секундах превращается в
-`retentionDays`, а `on_play.url` задаёт глобальный `authBackendUrl` и
-`authMode=authBackend` для потока. Удаление в этом слое выполняется только через
-`PUT` с `disabled=true`; Flussonic `DELETE` намеренно не используется.
+`retentionDays`. Поле `on_play.url` задаёт `authBackendUrl` и режим
+`authMode=authBackend` только для этого потока. Объект `protocols` управляет
+семью выходами. `PUT` с `disabled=true` останавливает поток, сохраняя настройки.
+`DELETE /streamer/api/v3/streams/<name>` останавливает поток и удаляет его
+конфигурацию. В обоих случаях архив сохраняется.
 
-Endpoints `POST /api/push-ingest/rtmp/publish`,
-`POST /api/push-ingest/rtmp/update` и `POST /api/push-ingest/rtmp/done`
-используются управляемым RTMP/SRT frontend для регистрации lifecycle внешнего
-publisher. Обычным playback-клиентам вызывать их не требуется.
+[Настройка внешнего отправителя](external-push-ingest.ru.md) описана отдельно.
 
 `stats.bytes_in` в совместимом API берётся из native ingest счётчика входных
 байтов. Значение становится `0`, если поток остановлен или за последние 30

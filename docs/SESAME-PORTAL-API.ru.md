@@ -783,6 +783,27 @@ curl 'https://portal.example.com/api/sesamedvr/auth?token=<token>&stream=camera-
 curl 'https://portal.example.com/api/sesamedvr/auth?uri=/camera-1/embed.html?token=<token>'
 ```
 
+### Маркировка MP4
+
+Если SesameDVR и SesamePortal поддерживают маркировку, при выгрузке
+архива или таймлапса пользователем DVR отдельно
+запрашивает у Portal разрешение с `operation=archive_mp4_export`,
+`proto=hls`, `dvr=true` и `uri` без строки запроса. Решение для HLS-плейлиста
+из кеша к этому запросу не применяется.
+
+Если камера требует водяной знак и доступ разрешён, Portal берёт логин из
+учётной записи, интенсивность — из настроек камеры и возвращает, например,
+
+```json
+{"export_watermark":{"login":"demo_operator","intensity":16}}
+```
+
+Для запроса без маркировки достаточно обычного ответа `ok`. При скрытом
+архиве Portal отклоняет экспорт с `403 archive_denied`. Если запрос идёт
+с токеном клиента RBT, а для камеры нужен персональный логин, Portal
+возвращает `403 watermark_identity_required`. Для работы функции нужны
+совместимые версии обоих компонентов.
+
 ## Outbound SesameDVR API calls
 
 Portal использует следующие методы API управления SesameDVR.

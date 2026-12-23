@@ -1,12 +1,9 @@
-# SesameAgent protocol v2
+# SesameAgent · протокол v2
 
-Этот документ описывает действующий clean-break API между SesameAgent и
-SesameDVR. Protocol v1, enrollment password, query-auth, `X-Agent-Id`,
-`X-Agent-Secret`, trusted RTMP/SRT path и автоматическая миграция не
-поддерживаются.
-
-Архитектурные причины и security model описаны в
-[`sesame-agent-architecture.ru.md`](./sesame-agent-architecture.ru.md).
+Здесь описаны запросы и сообщения между SesameAgent и SesameDVR.
+Для регистрации создайте одноразовое приглашение. Для сопоставления
+локального потока с потоком на сервере используйте привязку.
+[Пример подключения в справочнике SesameDVR](sesame-dvr-api.ru.md#sesameagent-v2).
 
 ## 1. Роли и источники истины
 
@@ -74,7 +71,7 @@ Invitation не содержит fingerprint TLS-сертификата. Pairing
 }
 ```
 
-`pairingCode` показывается один раз. В state store хранится только его hash.
+`pairingCode` показывается один раз. Сохраните его до передачи владельцу агента.
 
 ### 3.2. Pairing с локального UI агента
 
@@ -279,7 +276,9 @@ Binding принимается только если:
 - агент и анонсированный поток существуют;
 - `approvedTransport` совпадает с inventory и push camera SesameDVR;
 - clear/encrypted state совпадает с обеих сторон;
-- digest и полный recipient allowlist совпадают;
+- совпадают параметры политики и активные получатели, объявленные агентом;
+- на сервере разрешены все активные получатели привязки. После ротации
+  сервер может также разрешать прежние ключи;
 - `retentionDays`, если указан, является положительным integer;
 - server stream имеет `sourceType=push` и `publisherKind=agent`.
 
@@ -331,7 +330,8 @@ Grant содержит:
 - случайный scoped `publishToken`;
 - `expiresAt`;
 - неизменяемую encryption policy;
-- при encrypted live дополнительный `livePublishUrl`;
+- при `cbcs_frame` для архива, LL-HLS и WebRTC используется один `publishUrl`.
+  Дополнительный адрес применяйте только при наличии `livePublishUrl` в ответе;
 - `lowLatencyHlsEnabled` и `lowLatencyHlsPartDurationMs` из server-side camera
   config.
 
@@ -345,49 +345,28 @@ transport, digest и recipients. Он не является management token и 
 binding и уже активного publisher. При успехе срок продлевается у того же token,
 активной push session и media/live SRT authorizations без перезапуска ingest.
 
-RTMP проверяет токен при publish. SRT router проверяет подписанный stream id и
-тот же scope до маршрутизации. Trusted bypass отсутствует.
-
-Grant расходуется атомарно при успешной авторизации publisher. Один token
-можно использовать ровно один раз для канала `media` и, если grant явно
-содержит encrypted-live канал, ровно один раз для `live_sframe`. Renewal не
-сбрасывает эти consumed-channel признаки. Повторная
-авторизация того же channel тем же token отклоняется как
-`publish_token_replayed`; SRT reconnect использует существующую authorization,
-пока продлённый grant действителен. Новый token требуется после revoke, смены
-revision/binding или потери server-side grant state.
+Для RTMP используйте выданный адрес публикации, для SRT — полученный
+идентификатор потока. Токен действует для указанного канала. Повторная
+публикация с уже использованным токеном отклоняется с ошибкой
+`publish_token_replayed`. Продление сохраняет активное подключение.
+При смене привязки запросите новое разрешение.
 
 При изменении revision агент прекращает старую публикацию и запрашивает новый
 grant. Один и тот же clear segment нельзя отправлять повторно с начала после
 ACK; retry относится к неподтверждённому chunk/grant.
 
-Для `passthrough_cbcs + lowLatencyHlsEnabled=true` native publisher использует
-wire lifecycle `Init -> Part* -> SegmentComplete`. Каждый frame имеет отдельный
-ACK по `{sequence, kind, partIndex}` и остаётся в durable spool до подтверждения
-completion всего segment.
+Для `passthrough_cbcs` при включённом LL-HLS соблюдайте порядок сообщений
+`Init → Part → SegmentComplete` с одной или несколькими частями. Подтверждение
+каждой части определяется по `sequence`, `kind` и `partIndex`.
 
 ## 9. Шифрование
 
-Для `encryptionRequired=true` поддерживается:
-
-```text
-encryptionMode = passthrough_cbcs
-```
-
-Агент:
-
-1. получает RTSP packets;
-2. собирает CMAF в RAM;
-3. шифрует video samples CBCS;
-4. отправляет только encrypted payload;
-5. оборачивает CEK отдельно для каждого разрешённого recipient через
-   RSA-OAEP-SHA256;
-6. передаёт `wrapped_content_key`, но не clear CEK.
-
-SesameDVR принимает wrapped key только если binding, revision, stream name,
-digest, recipient fingerprint, public SPKI и algorithm совпадают. Managed
-команда не может отключить locally-required encryption или изменить recipient
-allowlist.
+При `encryptionRequired=true` и `encryptionMode=passthrough_cbcs` агент
+публикует зашифрованные медиаданные. Для каждого разрешённого получателя
+передаётся сообщение `wrapped_content_key`. В привязке укажите
+`recipientKeyId`. Убедитесь, что на агенте настроен соответствующий открытый
+ключ. Команды удалённого управления не могут отключить обязательное
+шифрование или заменить список получателей.
 
 ## 10. Base и managed
 
@@ -472,7 +451,8 @@ pairing endpoint и agent WebSocket, которые используют сво�
 | GET | `/api/agents/:id/streams` | Текущий inventory |
 | GET | `/api/agents/:id/streams/:streamId/snapshot.jpg` | Managed snapshot |
 | GET | `/api/agents/:id/streams/:streamId/onvif/events` | Принятые ONVIF events |
-| GET/PUT/DELETE | `/api/agents/:id/bindings/:streamId` | Binding |
+| GET | `/api/agents/:id/bindings` | Список привязок потоков |
+| GET/PUT/DELETE | `/api/agents/:id/bindings/:streamId` | Привязка одного потока |
 | PUT/DELETE | `/api/agents/:id/management-credential` | Credential store |
 | POST | `/api/agents/:id/management-auth` | Авторизовать текущую сессию |
 | GET/POST | `/api/agents/:id/commands` | История/отправка команды |

@@ -1,939 +1,636 @@
-# Sesame DVR API
+# HTTP API SesameDVR для интеграций
 
-Документ описывает HTTP API, доступный в текущем runtime Sesame DVR. Список
-сверен с `lib/sesame_dvr/web/router.ex` и
-`lib/sesame_dvr/web/onvif_runtime_router.ex`.
+Справочник описывает управление камерами, просмотр видео и работу с архивом
+через HTTP. Сверено с SesameDVR по состоянию на 20 декабря 2026 года.
+На своём сервере проверьте `GET /api/system/version` и `GET /api/system/features`. Доступность
+отдельных функций зависит от версии DVR, лицензии и настроек потока.
 
-## Общие правила
+[Первый запрос](#первый-запрос) · [Потоки](#потоки) · [Шаблоны](#шаблоны)
+· [Авторизация просмотра](#авторизация-просмотра) · [Видео и архив](#видео-и-архив)
+· [ONVIF и PTZ](#onvif-и-ptz) · [SesameAgent v2](#sesameagent-v2)
+· [Dahua Auto Register](#dahua-auto-register) · [Flussonic API](#flussonic-api)
+· [Хранилище](#хранилище) · [Мониторинг](#мониторинг) · [Ошибки](#ошибки)
 
-- Базовый URL примеров: `http://127.0.0.1:3000`.
-- JSON endpoints принимают и возвращают `application/json`.
-- Для всех `GET` маршрутов также работает `HEAD`, потому что runtime использует
-  `Plug.Head`.
-- Path-параметры `:camera`, `:name`, `:id`, `:volume_id`, `:camera_id` нужно
-  URL-encode'ить.
-- Management API защищается `SesameDvr.Web.ManagementAuth`. Сейчас это
-  маршруты `/api/streams*`, `/api/system*`, `/api/sessions`, `/api/config*`,
-  `/api/logs`, `/api/onvif*`, `/api/admin*`, `/api/agents*` и
-  Flussonic-compatible API `/streamer/api/v3/...`. Исключения внутри
-  `/api/agents*`: `/api/agents/enroll` и
-  `/api/agents/:id/onvif/events/batch` используют agent/enrollment auth.
-- Playback endpoints, включая player, playlists, archive metadata, previews,
-  MP4 export и WebRTC, авторизуются настройками конкретного потока:
-  `authMode=none`, `static` или `authBackend`.
-- `/dvr/...` segment URLs внутри HLS playlists остаются прямыми immutable media
-  URL. В текущей модели stream token защищает получение playlist, а не каждый
-  segment URL отдельно.
+## Первый запрос
 
-## Management Auth
+Используйте HTTPS-адрес **сервера SesameDVR**. Для API самого портала
+см. [SesamePortal API](SESAME-PORTAL-API.ru.md).
 
-По умолчанию management endpoints доступны только с loopback-адресов:
-`127.0.0.1`/`::1`, без внешних `X-Forwarded-For` или `X-Real-IP`.
-Удалённый доступ разрешается только если включён remote management:
+| Задача | Как передать права доступа |
+| --- | --- |
+| Управлять потоками и получать состояние сервера | Заголовок `Authorization: Bearer <management-token>` или `X-Management-Token: <management-token>`. Для удалённого клиента на DVR должен быть разрешён удалённый доступ к управлению. |
+| Смотреть видео или скачивать архив | Параметр `token` со значением токена просмотра в соответствии с настройками потока. |
+| Получать метрики | Отдельная [авторизация для /metrics](prometheus-metrics-endpoint.ru.md). |
+
+Далее `DVR_TOKEN` — токен управления, `VIEW_TOKEN` — токен просмотра.
+Задайте их в окружении клиента. Не вставляйте токен управления в адрес
+плеера и не передавайте его в браузер зрителя.
+
+Запросите список потоков. Подставьте адрес своего сервера вместо демонстрационного.
 
 ```bash
-SESAME_DVR_MANAGEMENT_ALLOW_REMOTE=true
+DVR_URL='https://dvr.example.org'
+curl --fail-with-body --silent --show-error \
+  -H "Authorization: Bearer $DVR_TOKEN" \
+  "$DVR_URL/api/streams"
 ```
 
-Если задан `SESAME_DVR_MANAGEMENT_TOKEN`, либо если в `config.json` есть
-`managementTokenHash`, каждый management-запрос должен передавать токен одним
-из способов:
-
-```http
-Authorization: Bearer <token>
-Authorization: <token>
-X-Management-Token: <token>
-```
-
-`managementTokenHash`, созданный ротацией токена в Settings или через
-`POST /api/admin/management-token/rotate`, имеет приоритет над
-`SESAME_DVR_MANAGEMENT_TOKEN`; plaintext token в `config.json` не хранится.
-Новый token возвращается один раз. Если rotated token потерян, recovery
-делается вне приложения: удалить `managementTokenHash` из config и
-перезапустить сервис, чтобы снова использовать environment token.
-
-Query-параметр `?token=...`, `management_token` или `managementToken`
-поддерживается Web UI для `/admin` и `/dashboard`: браузер сохраняет token в
-`sessionStorage`, убирает его из адресной строки и дальше отправляет API-запросы
-через `Authorization: Bearer ...`. Для прямых management API-запросов
-используйте headers выше, а не query string.
-
-Web UI также может использовать admin session cookie, полученный через
-`POST /api/admin/login`.
-
-## Admin UI и статические ресурсы
-
-| Метод | Путь | Назначение |
-| --- | --- | --- |
-| `GET` | `/admin` | Web UI администрирования. |
-| `GET` | `/admin/:asset` | JS/CSS/assets админки. |
-| `GET` | `/admin/status-icons/:variant/:asset` | Иконки статусов. |
-| `GET` | `/dashboard` | Совместимый вход на dashboard. |
-| `GET` | `/dashboard/:asset` | Assets dashboard. |
-| `GET` | `/player/:asset` | Assets embed/player. |
-| `GET` | `/i18n/:asset` | Файлы локализации UI/player. |
-| `GET` | `/api/i18n` | Текущая локализация через JSON API. |
-
-## Admin Session
-
-| Метод | Путь | Body/Query | Ответ |
-| --- | --- | --- | --- |
-| `GET` | `/api/admin/session` | - | `{authenticated, passwordConfigured, passwordChangeRequired}`. |
-| `POST` | `/api/admin/login` | `{"login":"admin","password":"..."}` или `{"password":"..."}` | Ставит session cookie и возвращает состояние сессии. |
-| `POST` | `/api/admin/logout` | - | Удаляет session cookie. |
-| `POST` | `/api/admin/management-token/rotate` | `{"currentManagementToken":"..."}` если token уже задан | Генерирует новый management token и возвращает его один раз. |
-
-## Playback И Media API
-
-Playback endpoints отдают CORS headers, чтобы embed/player мог работать с
-другого origin. Параметр `:camera` в таблице означает имя в общем playback
-namespace: обычный canonical stream или, для live HLS routes, multi-bitrate
-stream.
-
-| Метод | Путь | Query/Body | Назначение |
-| --- | --- | --- | --- |
-| `GET` | `/:camera/embed.html` | `dvr=true|false`, `token`, `archive_playlist=vod|sliding` | Встроенный player. |
-| `GET` | `/:camera/playback_info.json` | `token` | Доступность HLS/WebRTC, archive flag и codec summary. |
-| `GET` | `/:camera/live.m3u8` | `token` | Live HLS playlist. |
-| `GET` | `/:camera/index.m3u8` | `token` | Alias live HLS. |
-| `GET` | `/:camera/video.m3u8` | `token` | Alias live HLS. |
-| `GET` | `/:camera/live.fmp4.m3u8` | `token` | Alias live fMP4 HLS. |
-| `GET` | `/:camera/index.fmp4.m3u8` | `token` | Alias live fMP4 HLS. |
-| `GET` | `/:camera/video.fmp4.m3u8` | `token` | Alias live fMP4 HLS. |
-| `GET` | `/:camera/dvr.m3u8` | `start`, `end`, `token`, `sliding`, `window`, `rate`, `clientStartedMs`, `maxEnd` | Archive HLS по ISO/Unix времени. |
-| `GET` | `/:camera/motion_dvr.m3u8` | `start`, `end`, `token`, `sliding`, `window`, `rate`, `clientStartedMs`, `maxEnd` | Archive HLS только по ONVIF motion intervals. |
-| `GET` | `/:camera/motion_dvr_map.json` | `start`, `end`, `token`, `sliding`, `window`, `rate`, `clientStartedMs`, `maxEnd` | Mapping media time -> archive time для motion-only playlist. |
-| `GET` | `/:camera/timelapse.m3u8` | `token`, опционально `start`, `end` | Timelapse archive HLS из сохранённых кадров, если `timelapseEnabled=true`. Без `start/end` отдаёт весь сохранённый timelapse. |
-| `GET` | `/:camera/motion-segment/*relative_parts` | internal | Внутренний media proxy для motion-only HLS с переписанным media time. |
-| `GET` | `/:camera/archive-segment/*relative_parts` | internal | Внутренний media proxy archive segment для player/workflows. |
-| `GET` | `/:camera/index-:from-:duration.m3u8` | `token` | Archive HLS по Unix seconds. |
-| `GET` | `/:camera/index-:from-:duration.fmp4.m3u8` | `token` | Archive fMP4 HLS по Unix seconds. |
-| `GET` | `/:camera/archive-:from-:duration.mp4` | `token` | MP4 export archive interval. |
-| `GET` | `/:camera/timelapse-:from-:duration.mp4` | `token` | MP4 export timelapse interval. |
-| `POST` | `/:camera/playback_warning.json` | JSON warning body | Приём warning/diagnostic событий от embed/player. |
-| `GET` | `/:camera/recording_status.json` | `token` | Flussonic-compatible archive ranges. `from` и `duration` всегда integer seconds. |
-| `GET` | `/:camera/timeline_ranges.json` | `from`, `to`, `bucket`, `token` | Archive ranges для UI timeline с optional bucket aggregation. |
-| `GET` | `/:camera/motion_events.json` | `from`, `to`, `bucket`/`bucketSeconds`, `token` | Агрегированные ONVIF motion intervals по потоку. |
-| `GET` | `/:camera/timelapse_segments.json` | `from`, `to`, `token` | Список/metadata timelapse segments для диагностики и UI. |
-| `GET` | `/:camera/preview.mp4` | `token` | Самый свежий MP4 preview или ближайший архивный сегмент при `previewMp4CacheEnabled=false`. |
-| `GET` | `/:camera/preview.jpg` | `token` | Самый свежий JPEG preview. |
-| `GET` | `/:camera/:timestamp-preview.jpg` | `token` | JPEG preview, ближайший к Unix timestamp. |
-| `GET` | `/:camera/:yyyy/:mm/:dd/:HH/:MM/:SS-preview.mp4` | `token` | Date-based MP4 preview или ближайший архивный сегмент при `previewMp4CacheEnabled=false`. |
-| `GET` | `/:camera/:yyyy/:mm/:dd/:HH/:MM/:SS-preview.jpg` | `token` | Date-based JPEG preview. |
-| `GET` | `/:camera/static-live/:resource` | `token` | Static-image live segment alias. |
-| `GET` | `/dvr/:camera/static-live/:resource` | `token` | Static-image live segment alias under `/dvr`. |
-| `GET` | `/:stream/hls-segment/:variant/*relative_parts` | `token` | Multi-bitrate child segment proxy. |
-| `GET` | `/:camera/:resource` | `token` | Generic route для live aliases, preview aliases и других single-resource playback paths. |
-| `GET` | `/:camera/:year/:month/:day/:hour/:minute/:resource` | `token` | Generic route для date-based preview resources. |
-| `POST` | `/:camera/whep/` | SDP offer body | Native WebRTC/WHEP. Возвращает `201`, SDP answer и `Location`. |
-| `PATCH` | `/:camera/whep/:session_id` | trickle ICE/SDP patch body | Обновляет WHEP session. |
-| `DELETE` | `/:camera/whep/:session_id` | - | Закрывает WHEP session. |
-| `GET` | `/dvr/*path_parts` | optional `token` | Прямой доступ к archive segment файлам default volume. |
-| `GET` | `/dvr/v/:volume_id/:camera/*relative_parts` | optional `token` | Прямой доступ к archive файлам MultiVolume. |
-| `GET` | `/dvr/t/:volume_id/:camera/*relative_parts` | optional `token` | Прямой доступ к timelapse archive файлам MultiVolume. |
-
-### Multi-bitrate live HLS
-
-Multi-bitrate stream занимает то же пространство имён, что и обычные потоки.
-Если имя в `/<name>/index.m3u8` совпадает с включённым multi-bitrate stream,
-сервер отдаёт HLS master playlist с вариантами из его config. То же поведение
-используют live aliases `live.m3u8`, `video.m3u8` и fMP4 aliases.
-
-Child media playlist запрашивается по URL, который сервер сам кладёт в master:
-
-```text
-GET /<name>/index.m3u8?media=1&variant=<variant>
-```
-
-`variant` можно также передать как `v`. Эти URL предназначены для HLS-клиента;
-обычно их не нужно строить вручную. Каждый variant ссылается на уже
-записываемый canonical stream, но playback auth проверяется по config самого
-multi-bitrate stream. Auth settings canonical streams, входящих в состав
-variant list, на master и child playlist такого stream не влияют.
-
-Сегменты в child media playlist остаются обычными `/dvr/...` URL и обслуживаются
-по той же модели, что и сегменты canonical streams: playlist защищён token'ом
-потока, а сами segment URL не получают отдельный signed token.
-
-Ответы для некорректного multi-bitrate playback:
-
-- `400` - media playlist запрошен без `variant`/`v`;
-- `404` - stream выключен или variant не найден;
-- `503` - master playlist пока нельзя собрать, например ещё нет metadata для
-  variant stream и не заданы fallback attributes.
-
-Атрибуты `#EXT-X-STREAM-INF` берутся из cached ffprobe/libavformat metadata
-canonical stream. В config variant можно задать fallback/override fields:
-`bandwidth`, `averageBandwidth`, `resolution`, `frameRate`, `codecs`. Если
-metadata ещё нет, `bandwidth` обязателен, чтобы variant попал в master playlist.
-
-### Archive HLS playlist modes
-
-Обычный `GET /:camera/dvr.m3u8?start=<ISO>&end=<ISO>` возвращает конечный
-VOD playlist с `#EXT-X-ENDLIST`. Это поведение остаётся default для обратной
-совместимости с внешними интеграциями.
-
-Для embed-плеера можно включить отдельный растущий режим:
-
-```text
-GET /<camera>/embed.html?dvr=true&archive_playlist=sliding
-```
-
-В этом режиме player запрашивает media playlist с `sliding=1`. Сервер отдаёт
-HLS `EVENT` playlist без `#EXT-X-ENDLIST`, ставит `Cache-Control: no-cache` и
-расширяет правую границу плейлиста при повторных запросах. Это позволяет hls.js
-продолжать архивное воспроизведение без видимого перезапуска на границе
-исходного VOD-окна.
-
-Параметры server-side `sliding=1`:
-
-- `start` - начало archive playback;
-- `end` - начальная правая граница, нужна для совместимости master/media URL;
-- `window` - базовое окно playlist в секундах, ограничено сервером;
-- `rate` - текущая скорость воспроизведения, чтобы сервер расширял окно быстрее
-  при `8x`/`16x`;
-- `clientStartedMs` - клиентское время старта playlist в milliseconds;
-- `maxEnd` - максимальная правая граница доступного archive range.
-
-Native HLS browsers не используют `archive_playlist=sliding`; для них embed
-остаётся на конечном VOD playlist, чтобы не получить прыжок к live edge.
-
-### Motion-only archive HLS
-
-Режим просмотра архива только по событиям движения использует отдельные
-endpoints:
-
-```text
-GET /<camera>/motion_dvr.m3u8?start=<ISO>&end=<ISO>
-GET /<camera>/motion_dvr_map.json?start=<ISO>&end=<ISO>
-```
-
-`motion_dvr.m3u8` строит HLS playlist только из сегментов, которые попадают в
-ONVIF motion=true интервалы с 5-секундным padding по краям. Между непоследовательными
-архивными участками вставляется `#EXT-X-DISCONTINUITY`, но media timeline для
-hls.js остаётся непрерывной: сегменты отдаются через внутренний
-`/<camera>/motion-segment/...` proxy, который переписывает fMP4 `tfdt`/`mfhd`
-timestamps под последовательное воспроизведение.
-
-`motion_dvr_map.json` отдаёт sidecar-карту соответствия непрерывного media time
-и реального времени архива. Embed-плеер использует её, чтобы зелёный индикатор
-и seek по timeline оставались в настоящем archive time, хотя HLS-плейлист
-физически пропускает промежутки без движения.
-
-Параметры:
-
-- `start`, `end` - видимое окно архива;
-- `sliding`/`archive_sliding` - включить растущий HLS `EVENT` playlist;
-- `window`, `rate`, `clientStartedMs`, `maxEnd` - те же параметры расширения
-  правой границы, что и у обычного `dvr.m3u8?sliding=1`.
-
-`motion-segment` является внутренним media endpoint для embed-плеера и не
-предназначен как стабильный public integration API. Внешним интеграциям,
-которым нужна только разметка движения, обычно достаточно
-`motion_events.json`.
-
-### Timelapse Archive HLS
-
-Если для потока включено `timelapseEnabled`, сервер сохраняет raw timelapse
-frames как staging, фоново собирает из них HLS/fMP4 chunks и отдаёт готовый
-materialized manifest как обычный HLS VOD:
-
-```text
-GET /<camera>/timelapse.m3u8
-GET /<camera>/timelapse.m3u8?start=<ISO>&end=<ISO>
-```
-
-Без `start` и `end` endpoint отдаёт весь сохранённый timelapse для потока.
-Если передать `start` и `end`, они задают реальное окно архива. Внутри playlist
-попадают только уже собранные timelapse chunks. Embed-плеер в режиме
-`Timelapse` показывает длительность ускоренного media-файла отдельно, а
-timeline/seek остаются привязаны к реальному archive time.
-
-Timelapse chunks лежат отдельно от основного архива под
-`timelapse/<camera>/...` на соответствующем storage volume и чистятся по
-`timelapseRetentionDays`. Сохранение кадров идёт из already committed archive
-segments; фактическая частота не может быть выше частоты доступных archive
-segments/keyframes.
-
-## System API
-
-| Метод | Путь | Query/Body | Назначение |
-| --- | --- | --- | --- |
-| `GET` | `/api/system/status` | `debug`, `samples`, `includeSamples`, `stateSize`, `cacheTtlMs` | Снимок CPU/RAM/disk/network/streams/runtime. |
-| `GET` | `/api/system/features` | - | Runtime feature flags/capabilities для UI. |
-| `GET` | `/api/system/history` | `range`, `max_points`/`maxPoints` | История метрик dashboard. |
-| `GET` | `/api/system/stream-bitrate-history` | `range`, `name`/`stream`, `max_points`/`maxPoints` | История bitrate по потокам для dashboard. |
-| `GET` | `/api/system/version` | - | Build id, commit, target, NIF metadata. |
-| `GET` | `/api/system/license` | - | License, lease, anchor и native guard status. |
-| `POST` | `/api/system/license/renew` | - | Принудительное продление online lease/license. |
-| `GET` | `/api/system/update/status` | - | Состояние update launcher. |
-| `POST` | `/api/system/update/check` | - | Alias status refresh для update launcher. |
-| `POST` | `/api/system/update/start` | optional JSON | Запуск update job. Если body содержит `mode=hot_patch`, `beam_hot_patch` или `hotpatch`, запускается BEAM hot patch flow. |
-| `GET` | `/api/system/update/hot-patch/status` | - | Последний status BEAM hot patch runtime. |
-| `POST` | `/api/system/update/hot-patch/start` | optional JSON | Запуск BEAM hot patch. Если source/manifest не переданы, используется `source=available`. |
-| `POST` | `/api/system/update/rollback` | - | Запуск rollback job, если доступен. |
-| `GET` | `/api/system/runtime-tuning` | - | Текущие runtime tuning settings, sources и доступные поля. |
-| `PATCH` | `/api/system/runtime-tuning` | JSON object | Меняет поддерживаемые runtime tuning fields без рестарта. |
-| `POST` | `/api/system/runtime-tuning/reset` | optional fields/body | Сбрасывает runtime overrides к env/default. |
-| `POST` | `/api/system/runtime-tuning/persist-startup` | - | Сохраняет отличающиеся runtime settings в start-up env/config. |
-| `GET` | `/api/system/orphan-archives` | - | Статус расчёта осиротевших archive/preview данных. |
-| `POST` | `/api/system/orphan-archives/scan` | - | Запускает/обновляет расчёт осиротевших данных. |
-| `DELETE` | `/api/system/orphan-archives` | - | Удаляет найденные осиротевшие archive/preview данные. |
-| `GET` | `/api/system/beam_profile` | `duration_ms`, `limit`, `light` | BEAM reductions/profile snapshot. |
-| `GET` | `/api/system/ingest_profile` | `limit` | Per-stream/per-stage ingest profile. |
-| `GET` | `/api/system/reconciliation_profile` | `duration_ms`, `limit` | Profiling reconciliation work. |
-| `GET` | `/api/system/segment_index_profile` | `iterations`, `range_seconds`, `camera_limit`, `no_playlists` | SegmentIndex diagnostics. |
-
-## Prometheus / OpenMetrics API
-
-| Метод | Путь | Auth | Назначение |
-| --- | --- | --- | --- |
-| `GET` | `/metrics` | `metricsAuthMode` | OpenMetrics snapshot для Prometheus. |
-
-`/metrics` не использует management auth и не зависит от playback token
-отдельных потоков. Endpoint включается и защищается отдельными глобальными настройками:
-
-- `metricsAuthMode`: `disabled`, `none`, `bearer` или `basic`; default `none`;
-- `metricsBearerToken`: write-only token для `Authorization: Bearer ...`;
-- `metricsBasicUsername`: обязательный username для Basic auth;
-- `metricsBasicPassword`: write-only password для Basic auth.
-
-При `metricsAuthMode=disabled` endpoint остаётся в router, но отвечает `404`
-и не отдаёт OpenMetrics body.
-
-В `config.json` raw secrets не сохраняются: сервер пишет
-`metricsBearerTokenHash` и `metricsBasicPasswordHash`. `GET /api/config`
-возвращает только признаки `metricsBearerTokenConfigured` и
-`metricsBasicPasswordConfigured`.
-
-Примеры:
-
-```bash
-curl http://127.0.0.1:3000/metrics
-curl -H "Authorization: Bearer $METRICS_TOKEN" https://dvr.example.com/metrics
-curl -u prometheus:secret https://dvr.example.com/metrics
-```
-
-Ответ имеет content type
-`application/openmetrics-text; version=1.0.0; charset=utf-8`, содержит строки
-`# TYPE`/`# HELP` и завершается `# EOF`. Основные Flussonic-compatible метрики
-по каждому потоку:
-
-| Метрика | Тип | Labels | Значение |
-| --- | --- | --- | --- |
-| `ts_delay` | gauge | `server_id`, `name` | Задержка последнего индексированного archive segment, секунды. |
-| `stream_bitrate` | gauge | `server_id`, `name` | Bitrate из runtime/ffprobe metadata, bit/s. |
-| `stream_bytes_in` | counter | `server_id`, `name` | Накопленные входящие bytes текущего ingest-процесса. |
-| `stream_input_retries` | counter | `server_id`, `name` | Количество restart attempts ingest с момента старта сервиса. |
-| `stream_online_clients` | gauge | `server_id`, `name` | Текущие HLS + WebRTC playback clients, видимые Sesame DVR. |
-| `play_bytes` | counter | `server_id`, `name` | Reserved compatibility metric; сейчас Sesame DVR не считает playback bytes и отдаёт `0`. |
-
-Дополнительно отдаются Sesame DVR-specific метрики:
-`sesame_dvr_stream_enabled`, `sesame_dvr_stream_running`,
-`sesame_dvr_stream_archive_writing`,
-`sesame_dvr_stream_input_packets_total`,
-`sesame_dvr_stream_video_packets_total`,
-`sesame_dvr_stream_audio_packets_total` и
-`sesame_dvr_stream_skipped_packets_total`.
-
-Практическая настройка Prometheus, curl-проверки, PromQL и alert examples
-описаны отдельно: [prometheus-metrics-endpoint.ru.md](./prometheus-metrics-endpoint.ru.md).
-
-## Config API
-
-| Метод | Путь | Body | Назначение |
-| --- | --- | --- | --- |
-| `GET` | `/api/config` | - | Глобальная часть `config.json`. |
-| `GET` | `/api/config/multi-bitrate-streams` | - | Список multi-bitrate streams из config. |
-| `PATCH` | `/api/config` | JSON object | Обновляет глобальные настройки. |
-
-Глобальные настройки включают `dvrRoot`, `storage`, preview options,
-`authBackendUrl`, `metricsAuthMode`, `metricsBearerToken`,
-`metricsBasicUsername`, `metricsBasicPassword`, `interfaceLanguage`, ONVIF
-defaults, cleanup intervals, license/update settings и другие поля, которые
-поддерживает `Config.Store`.
-
-### Multi-bitrate Stream Config
-
-`GET /api/config` намеренно не возвращает `multiBitrateStreams`. Для чтения
-текущего списка используйте отдельный endpoint:
-
-```bash
-curl -H "Authorization: Bearer $TOKEN" \
-  http://127.0.0.1:3000/api/config/multi-bitrate-streams
-```
-
-Ответ:
+Ответ `200 OK` содержит массив `streams`. Ниже показана часть полей одного потока.
 
 ```json
 {
-  "multiBitrateStreams": [
+  "streams": [
     {
-      "name": "uae-1-auto",
+      "name": "entrance-01",
+      "displayName": "Главный вход",
       "enabled": true,
-      "authMode": "none",
-      "authToken": "",
-      "variants": [
-        {
-          "name": "sub",
-          "streamName": "uae-1-sub",
-          "bandwidth": 650000,
-          "averageBandwidth": 520000,
-          "resolution": "1280x720",
-          "frameRate": 15,
-          "codecs": "avc1.64001F"
-        },
-        {
-          "name": "main",
-          "streamName": "uae-1",
-          "bandwidth": 2200000,
-          "resolution": "1920x1080",
-          "codecs": "avc1.640028"
-        }
-      ]
+      "running": true,
+      "archiveEnabled": true
     }
   ]
 }
 ```
 
-Создание, обновление и удаление выполняются через существующий
-`PATCH /api/config`. Поле `multiBitrateStreams` заменяет весь список, поэтому
-перед изменением нужно прочитать текущую версию через
-`GET /api/config/multi-bitrate-streams` и отправить полный новый массив.
-Удаление stream - это сохранение массива без него.
+`enabled` показывает, включён ли поток в настройках, `running` — запущен ли
+приём. Чтобы убедиться, что **появилась запись**, проверьте конец последнего
+[интервала архива](#как-найти-и-скачать-запись).
 
-```bash
-curl -X PATCH \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "multiBitrateStreams": [
-      {
-        "name": "uae-1-auto",
-        "enabled": true,
-        "authMode": "none",
-        "variants": [
-          {"name": "sub", "streamName": "uae-1-sub", "bandwidth": 650000},
-          {"name": "main", "streamName": "uae-1", "bandwidth": 2200000}
-        ]
-      }
-    ]
-  }' \
-  http://127.0.0.1:3000/api/config
-```
+### Формат запросов
 
-Поля multi-bitrate stream:
+- Обозначения в фигурных скобках заменяйте значениями. Например,
+  `/api/streams/{name}` для камеры из примера — `/api/streams/entrance-01`.
+  Кодируйте каждый параметр пути и строки запроса по правилам URL.
+- Для JSON передавайте `Content-Type: application/json`. Если загружаете
+  медиафайл, передавайте байты файла с соответствующим типом содержимого.
+- По умолчанию время архива задаётся в секундах Unix. Поля с суффиксом
+  `Ms` используют миллисекунды. Указывайте часовой пояс в датах ISO 8601.
+- В ответах могут появляться дополнительные поля. Сохраняйте различие
+  между нулём, `null` и отсутствующим значением.
 
-- `name` - имя в общем playback namespace. Не может совпадать с canonical
-  stream или другим multi-bitrate stream, не может содержать `/`, не может быть
-  `.` или `..`.
-- `enabled` - включает playback multi-bitrate stream, default `true`.
-- `authMode` - `none`, `static` или `authBackend`.
-- `authToken` - token для `authMode=static`.
-- `variants` - непустой список вариантов.
+## Потоки
 
-Поля variant:
+### Добавление RTSP-камеры
 
-- `name` - имя variant в master playlist. Если не задано, используется
-  `streamName`. Alias `label` также принимается во входном JSON. Должно быть
-  уникальным внутри stream, не может содержать `/`, `?`, `#`, не может быть `.`
-  или `..`.
-- `streamName` - имя существующего canonical stream, из которого берётся media
-  playlist. Alias `stream` также принимается во входном JSON.
-- `bandwidth` - fallback/override для `BANDWIDTH`, positive integer.
-- `averageBandwidth` - fallback/override для `AVERAGE-BANDWIDTH`.
-- `resolution` - fallback/override `RESOLUTION` в формате `WIDTHxHEIGHT`.
-- `frameRate` - fallback/override `FRAME-RATE`.
-- `codecs` - fallback/override `CODECS`.
-
-## Storage API
-
-Storage endpoints управляют рабочим состоянием хранилищ и catalog jobs. Для
-production-публикации держите их за тем же management access layer или внешней
-reverse-proxy защитой, что и `/api/system/*` и `/api/streams*`.
-
-| Метод | Путь | Body | Назначение |
-| --- | --- | --- | --- |
-| `GET` | `/api/storage/volumes` | - | Snapshot storage volumes и catalog status. |
-| `GET` | `/api/storage/catalog-jobs` | - | Список текущих/последних catalog/audit/rebuild jobs. |
-| `GET` | `/api/storage/catalog-jobs/:job_id` | - | Состояние catalog/audit/rebuild job. |
-| `POST` | `/api/storage/catalog-jobs/:job_id/cancel` | - | Отменяет running catalog/audit/rebuild job. |
-| `POST` | `/api/storage/catalog-jobs/:job_id/concurrency` | `{"concurrency": 4}` | Меняет concurrency running catalog job. |
-| `POST` | `/api/storage/volumes/:volume_id/audit` | - | Запускает read-only catalog audit. |
-| `POST` | `/api/storage/volumes/:volume_id/rebuild-catalog` | - | Пересобирает global/hour catalog volume. |
-| `POST` | `/api/storage/volumes/:volume_id/enable` | - | Включает volume. |
-| `POST` | `/api/storage/volumes/:volume_id/disable` | - | Отключает volume и writable. |
-| `POST` | `/api/storage/volumes/:volume_id/writable-on` | - | Разрешает новые записи на volume. |
-| `POST` | `/api/storage/volumes/:volume_id/writable-off` | - | Запрещает новые записи на volume. |
-| `POST` | `/api/storage/volumes/:volume_id/drain` | - | Переводит volume в draining: writable off, active writes завершаются. |
-
-## Streams API
-
-Stream body использует поля камеры из `config.json`:
+Пример тела `POST /api/streams` для записи на семь дней. Замените адрес камеры
+своим. Пример предполагает, что на сервере уже настроен Auth Backend.
 
 ```json
 {
-  "name": "cam1",
-  "source": "rtsp://user:pass@10.0.0.10/stream",
+  "name": "entrance-01",
+  "displayName": "Главный вход",
   "sourceType": "direct",
+  "source": "rtsp://camera.example.org:554/live",
+  "rtspTransport": "tcp",
   "enabled": true,
   "archiveEnabled": true,
-  "retentionDays": "6h",
-  "timelapseEnabled": true,
-  "timelapseFramesPerHour": 60,
-  "timelapseRetentionDays": "3d",
-  "timelapsePlaybackFps": 25,
-  "failover": {
-    "mode": "none"
-  },
-  "disableAudio": false,
-  "ingestProducer": "ffmpeg_nif",
-  "authMode": "none",
-  "authToken": ""
+  "retentionDays": 7,
+  "authMode": "authBackend"
 }
 ```
 
-`retentionDays` можно передавать числом дней или строкой с единицами `d`, `h`,
-`m`, например `"3d"`, `"6h"`, `"180m"`. Строковое значение сохраняется и
-возвращается API без нормализации; числовое значение считается днями для
-обратной совместимости.
+Сохраните тело запроса как `camera.json`. Команда создаёт поток на выбранном DVR.
 
-`timelapseRetentionDays` использует тот же формат `d`/`h`/`m` и хранится как
-строка, если клиент передал строку. `timelapseFramesPerHour` и
-`timelapsePlaybackFps` должны быть положительными целыми числами.
-
-`failover.mode` может быть `none`, `master` или `backup`. Для `master` и
-`backup` обязательно поле `failover.peerUrl` в canonical формате:
-
-```text
-https://peer.example/api/failover/streams/<peer-stream>?token=<playback-token>
+```bash
+curl --fail-with-body --silent --show-error \
+  -H "Authorization: Bearer $DVR_TOKEN" \
+  -H 'Content-Type: application/json' \
+  --data-binary @camera.json "$DVR_URL/api/streams"
 ```
 
-`token` в `peerUrl` - это обычный playback token связанного потока. Он
-используется для health/read-side failover запросов и для чтения архива через
-обычные playback endpoints того же потока. Отдельный service/scoped token для
-archive-read в текущем MVP не требуется.
+При успехе DVR возвращает `201 Created` и объект потока. Проверьте его
+через `GET /api/streams/entrance-01`. Поле `name` служит идентификатором в URL.
+Для названий на русском языке используйте `displayName`.
 
-Если у уже существующего failover-потока меняется failover identity
-(`mode`/peer DVR/peer stream из `peerUrl`), `PUT/PATCH /api/streams/:name`
-вернёт `409 failover_identity_change_requires_confirmation`. Для сохранения
-нужно повторить запрос с `confirmFailoverIdentityChange=true`. Если вместе с
-подтверждением передать `purgeOldFailoverArchive=true`, DVR удалит локальный
-archive layout этого потока, связанный со старой failover-связью. Без purge
-старые segment files остаются на диске.
+### Управление потоком
 
-`master`-поток продолжает писать архив штатно и может включить repair:
+| Метод и путь | Назначение |
+| --- | --- |
+| `GET /api/streams` | Список потоков в поле `streams`. |
+| `GET /api/streams/{name}` | Настройки и текущее состояние одного потока. |
+| `POST /api/streams` | Создать поток. |
+| `PATCH /api/streams/{name}` | Изменить переданные поля. Например, `{"displayName":"Северный вход"}`. |
+| `PUT /api/streams/{name}` | Обновить существующий поток. |
+| `POST /api/streams/{name}/start` | Запустить приём без изменения `enabled`. |
+| `POST /api/streams/{name}/stop` | Остановить приём без изменения `enabled`. |
+| `POST /api/streams/{name}/restart` | Перезапустить приём. |
+| `POST /api/streams/{name}/enable` | Включить поток в конфигурации и запустить его. |
+| `POST /api/streams/{name}/disable` | Выключить поток с сохранением настроек. |
+| `DELETE /api/streams/{name}` | Удалить конфигурацию потока. По умолчанию архив сохраняется. |
+| `GET /api/streams/{name}/logs` | Журнал потока. Число записей ограничивает `limit`. |
+| `GET /api/streams/{name}/ffprobe` | Последние сведения о видео и звуке. |
+| `POST /api/streams/{name}/ffprobe` | Запросить новую проверку источника. |
 
-```json
-"failover": {
-  "mode": "master",
-  "peerUrl": "https://backup.example/api/failover/streams/cam1-backup?token=...",
-  "repair": {
-    "enabled": true,
-    "pollIntervalSec": 300,
-    "lookbackHours": 24,
-    "maxBandwidthBytesPerSec": 10485760,
-    "maxConcurrentDownloads": 2,
-    "deleteOnBackup": true,
-    "deleteGraceSec": 3600
-  }
-}
-```
+> **Удаление архива.** Параметр `purge=true` или `purgeArchive=true` при
+> удалении потока запрашивает также удаление записей. Для временной
+> остановки используйте `stop`, для отключения до следующего включения — `disable`.
 
-`backup`-поток проверяет health master-потока и стартует runtime только после
-устойчивого отказа. Если `hotBuffer.enabled=false`, backup-поток должен быть
-сохранён с `enabled=false`, иначе loader отклонит конфиг:
+### Типы источников
 
-```json
-"enabled": false,
-"failover": {
-  "mode": "backup",
-  "peerUrl": "https://master.example/api/failover/streams/cam1?token=...",
-  "pollIntervalSec": 10,
-  "failureThreshold": 3,
-  "recoveryThreshold": 12,
-  "recoveryMinStableSec": 120,
-  "masterFreshSegmentMaxAgeSec": 20,
-  "failoverStartCooldownSec": 60,
-  "failoverStopDelaySec": 180,
-  "backupRetentionMaxBytes": 107374182400,
-  "hotBuffer": {
-    "enabled": false,
-    "durationSec": 300,
-    "maxBytes": 104857600
-  }
-}
-```
+| `sourceType` | Что передать |
+| --- | --- |
+| `direct` | Адрес источника в `source`, например RTSP или HTTP(S). Для RTSP доступен `rtspTransport` со значением `tcp` или `udp`. Для HLS с сегментами fMP4 укажите HTTP(S)-адрес плейлиста. |
+| `udp_multicast` | MPEG-TS по UDP или RTP. Примеры адресов — `udp://@239.10.10.10:5000` и `rtp://239.10.10.10:5000`. |
+| `udp_multicast_passthrough` | Те же адреса UDP/RTP для приёма MPEG-TS без перекодирования. |
+| `hls_passthrough` | HTTP(S)-адрес HLS-плейлиста с готовыми сегментами MPEG-TS. |
+| `push` | Параметры публикации в объекте `push`. См. [подключение внешнего отправителя](external-push-ingest.ru.md). |
+| `image` | Значение `source` из ответа на загрузку JPEG. |
+| `video_file` | Значение `source` из ответа на загрузку MP4 или WebM. Видео воспроизводится по кругу. |
 
-`backupRetentionMaxBytes` задаёт byte-quota для backup-архива. Cleanup-проход
-для `failover.mode=backup` сначала удаляет acknowledged ranges после
-`repair-ack` и grace, затем expired сегменты по обычному `retentionDays`, затем
-самые старые backup-сегменты, чтобы уложиться в quota. Если включён hot-buffer,
-Backup держит runtime постоянно включённым и пишет короткий standby-буфер даже
-при здоровом Master. Старые standby-сегменты hot-buffer чистятся отдельно по
-`hotBuffer.durationSec` и, если задано, по `hotBuffer.maxBytes`; cleanup worker
-проверяет backup-потоки примерно раз в 30 секунд, поэтому лимит является
-мягким и может отличаться на длительность poll interval плюс размер сегмента.
-Acknowledged сегменты удаляются после grace даже если они попадают в текущий
-hot-buffer tail: подтверждение Master имеет приоритет над standby-буфером. При переходе в
-failover cleanup считает последние `hotBuffer.durationSec` секунд перед
-моментом старта failover частью repair window, чтобы Master мог закрыть gap
-между реальным отказом и моментом обнаружения. Hot-buffer открывает второе
-постоянное подключение к камере, поэтому для single-client RTSP камер его надо
-оставлять выключенным.
+Для `image` и `video_file` сначала загрузите файл с именем будущего потока,
+затем передайте возвращённое значение `source` целиком при создании или
+изменении потока. Долговременная запись для этих источников отключена.
 
-`sourceType` принимает:
+| Метод и путь | Тело запроса |
+| --- | --- |
+| `PUT /api/streams/{name}/static-image` | JPEG до 15 МБ. |
+| `PUT /api/streams/{name}/static-video` | MP4 или WebM до 250 МБ. |
+| `PUT /api/streams/{name}/transcode-overlay/{overlay_id}` | Изображение для наложения на видео до 20 МБ. |
 
-- `direct`: RTSP/HLS/file URL или другой URL, который поддерживает native ingest.
-- `udp_multicast`: UDP multicast source, например
-  `udp://@239.10.10.10:5000?localaddr=192.168.0.1&overrun_nonfatal=1&fifo_size=5000000`.
-- `push`: stream получает media от внешнего publisher через push-ingest frontend.
-- `image`: статический JPEG source. Сначала загрузите JPEG через
-  `PUT /api/streams/:name/static-image`, затем сохраните возвращённый `source`
-  в stream config.
+Для RTMP и SRT можно сменить токен публикации через `POST /api/streams/{name}/push-token/rotate`.
+После смены обновите настройки отправителя. У резервных источников есть
+отдельная операция `POST /api/streams/{name}/source-fallbacks/{index}/push-token/rotate`.
+Нумерация резервных источников начинается с 1.
 
-`archiveEnabled=false` отключает долговременный архив для потока. Ingest всё
-равно пишет минимальный live-buffer, чтобы работали live HLS/WebRTC, но старые
-сегменты этого потока сразу вычищаются из storage/catalog. Для `sourceType=image`
-архив по умолчанию отключён; live-buffer хранит последние `liveWindow`
-самостоятельные fMP4-сегменты, чтобы HLS-плееры не ждали накопления live
-playlist при старте. Для таких потоков `recording_status.json` и
-`timeline_ranges.json` возвращают пустые archive ranges, а `playback_info.json`
-возвращает `archive.enabled=false`.
+### Архив и события
 
-| Метод | Путь | Body/Query | Назначение |
-| --- | --- | --- | --- |
-| `GET` | `/api/streams` | - | Список потоков с config/runtime/archive status. |
-| `GET` | `/api/streams/:name` | - | Один поток. |
-| `POST` | `/api/streams` | Stream body | Создаёт поток. |
-| `PUT` | `/api/streams/:name` | Stream body/patch | Обновляет поток. |
-| `PATCH` | `/api/streams/:name` | Stream patch | Частично обновляет поток. |
-| `DELETE` | `/api/streams/:name` | `purge`/`purgeArchive` | Удаляет поток; optional purge archive. |
-| `GET` | `/api/streams/:name/logs` | `limit` | Bounded runtime logs конкретного потока. |
-| `GET` | `/api/streams/:name/ffprobe` | - | Cached ffprobe/libavformat metadata. |
-| `POST` | `/api/streams/:name/ffprobe` | - | Принудительный ffprobe diagnostics run. |
-| `POST` | `/api/streams/:name/rebuild-catalog` | - | Пересобирает catalog/hour indexes только для потока. |
-| `POST` | `/api/streams/:name/rebuild-timelapse-manifest` | - | Пересобирает materialized timelapse manifest для потока. |
-| `PUT` | `/api/streams/:name/static-image` | Raw JPEG body, max 15 MB | Загружает JPEG source в `dvrRoot/static-sources`. |
-| `POST` | `/api/streams/:name/start` | - | Runtime-only start; config `enabled` не меняется. |
-| `POST` | `/api/streams/:name/stop` | - | Runtime-only stop; config `enabled` не меняется. |
-| `POST` | `/api/streams/:name/restart` | - | Runtime restart ingest/supervisor. |
-| `POST` | `/api/streams/:name/push-token/rotate` | - | Ротация publish token для `sourceType=push`. |
-| `POST` | `/api/streams/:name/enable` | - | Persisted enable и runtime sync. |
-| `POST` | `/api/streams/:name/disable` | - | Persisted disable и runtime stop. |
-| `POST` | `/api/streams/bulk` | `{"action":"start","names":["cam1"]}` | Асинхронный bulk job. |
-| `GET` | `/api/streams/bulk/:id` | - | Состояние bulk job. |
+| Поля | Назначение |
+| --- | --- |
+| `archiveEnabled` | Включает долговременную запись. При отключении старые сегменты могут быть удалены. |
+| `retentionDays` | Число дней или строка с единицей времени, например `14d`, `6h`, `180m`. |
+| `eventArchiveRetentionEnabled` | Включает отдельное хранение фрагментов с событиями. Для этого нужны события движения от камеры. |
+| `eventArchiveMaxAge`, `eventArchiveMaxBytes` | Срок хранения (например, `30d`) и предельный объём событийного архива в байтах. |
+| `eventArchivePaddingBeforeMs`, `eventArchivePaddingAfterMs` | Сколько миллисекунд сохранить до и после события. |
+| `timelapseEnabled`, `timelapseFramesPerHour`, `timelapseRetentionDays`, `timelapsePlaybackFps` | Включение, число кадров в час, срок хранения и скорость воспроизведения таймлапса. |
 
-Bulk `action`: `start`, `stop`, `enable`, `disable`, `delete`.
-Для `delete` можно передать `purge`, `purgeArchive` или `purge_archive`.
-Runtime bulk parallelism управляется `SESAME_DVR_STREAM_BULK_CONCURRENCY`
-и по умолчанию равен `20`.
-
-## Failover API
-
-Failover endpoints используются DVR-нодами между собой и не являются
-пользовательским playback API. `health` и `segments` принимают обычный playback
-token выбранного потока из `peerUrl`; это тот же token, который работает для
-обычных playback/archive URL этого потока. Также для служебных локальных
-вызовов поддерживается management token как
-`Authorization: Bearer <token>`, `X-Management-Token` или query `token`.
-Если management token не настроен, loopback-запросы разрешены как у локального
-management API. Control/write endpoints не используют playback token из
-`peerUrl` и требуют management/failover API token.
-
-В protected runtime вся failover-функциональность требует license feature
-`dvr_failover`. Без неё сервер возвращает `403
-{"error":"license_feature_disabled","feature":"dvr_failover"}` для
-`/api/failover/...` и не принимает конфигурации потоков с
-`failover.mode=master|backup`.
-
-| Метод | Путь | Body/Query | Назначение |
-| --- | --- | --- | --- |
-| `GET` | `/api/failover/streams/:stream/health` | `token` | Состояние конкретного потока для backup-trigger. |
-| `GET` | `/api/failover/streams/:stream/segments` | `from`, `to`, `token` | Машиночитаемый manifest archive segments для repair-read; `from`/`to` принимают Unix seconds или ISO timestamp. |
-| `POST` | `/api/failover/streams/:stream/repair-ack` | `{"ranges":[{"from": unix, "to": unix}], "deleteGraceSec": 3600}` | Master подтверждает, что диапазоны с Backup импортированы и могут считаться acknowledged. |
-| `POST` | `/api/failover/streams/:stream/backup/start` | - | Ручной запуск записи Backup-потока. Требует management/failover auth. |
-| `POST` | `/api/failover/streams/:stream/backup/stop` | - | Ручная остановка записи Backup-потока. Требует management/failover auth. |
-| `POST` | `/api/failover/streams/:stream/repair/run` | - | Ручной запуск repair-прохода для Master-потока. Требует management/failover auth. |
-| `POST` | `/api/failover/streams/:stream/cleanup/run` | - | Ручной запуск cleanup-прохода для Backup-потока. Требует management/failover auth. |
-| `GET` | `/api/failover/nodes/local/resources` | - | Resource snapshot текущей DVR-ноды для внешнего/ручного placement planning. Требует management/failover auth. |
-| `POST` | `/api/failover/placement/plan` | `nodes`, `streams` | Dry-run resource-aware placement planner. Требует management/failover auth. |
-| `POST` | `/api/failover/placement/apply` | `targetNodeId`, `patches`, optional `dryRun` | Применяет сгенерированные stream patches только для текущей DVR-ноды. Требует management/failover auth. |
-
-Health response:
+Пример `PATCH /api/streams/entrance-01` для хранения непрерывной записи
+семь дней и фрагментов с движением до 30 дней. Сохраняется также по пять
+секунд до и после события.
 
 ```json
 {
-  "streamName": "cam1",
-  "nodeId": "dvr-node-1",
-  "role": "master",
-  "recordingState": "recording",
-  "liveState": "online",
-  "archiveWritable": true,
-  "storageWritable": true,
-  "lastSegmentUnixMs": 1779962400123,
-  "lastSegmentAgeSec": 4,
-  "updatedAt": 1779962404,
-  "bootId": "..."
+  "archiveEnabled": true,
+  "retentionDays": 7,
+  "eventArchiveRetentionEnabled": true,
+  "eventArchiveMaxAge": "30d",
+  "eventArchivePaddingBeforeMs": 5000,
+  "eventArchivePaddingAfterMs": 5000
 }
 ```
 
-Backup считает Master здоровым только если endpoint вернул `2xx`,
-`recordingState=recording`, `liveState=online`, writable storage/archive и
-`lastSegmentAgeSec <= failover.masterFreshSegmentMaxAgeSec`.
-После `failureThreshold` подряд отрицательных проверок backup runtime стартует,
-после `recoveryThreshold` подряд успешных проверок и выдержки
-`max(recoveryMinStableSec, failoverStopDelaySec)` останавливается. Если
-`hotBuffer.enabled=true`, runtime после восстановления Master не останавливается,
-а возвращается в standby hot-buffer. Все state transitions пишутся в общий
-event log и локальный failover event store в
-`SESAME_DVR_STATE_DIR/failover/event-store.json`.
+При сокращении срока хранения часть записей может попасть под очистку.
+Для проверки наличия событий запросите `GET /{name}/motion_events.json`.
 
-Placement planner не заменяет Portal cluster planner. Это DVR-side API для
-ручной или внешней автоматизации: caller передаёт список DVR-нод и защищаемых
-потоков, а сервер считает bitrate, требуемый backup storage, capacity/weight
-score, single-node-failure warnings и возвращает dry-run plan. Нода описывается
-полями `nodeId`, `baseUrl`, `physicalHost`, `weight`, `cpuLoad`, `cpuCores`,
-`memoryAvailableBytes`, `storageWritableBytes`, `archiveWriteBytesPerSec`,
-`activeIngestCount`, `standbyBackupCount`, `activeFailoverCount`,
-`estimatedBackupBytesReserved`, optional `maxIngestCount` и
-`maxArchiveWriteBytesPerSec`. Поток описывается полями `streamName`,
-`masterNodeId`, optional `backupStreamName`, `bitrateBytesPerSec` или
-`bitrateBitsPerSec`, `maxCoveredDowntimeSec`, `safetyFactor`, `source`,
-`masterPlaybackToken`, `backupPlaybackToken`.
+### Выходы и преобразование медиа
 
-Минимальный пример dry-run:
+У каждого потока есть отдельные параметры выдачи.
+
+| Поле | Что разрешает |
+| --- | --- |
+| `hlsEnabled` | HLS для прямого эфира и архива. |
+| `lowLatencyHlsEnabled` | Прямой эфир LL-HLS для совместимых источников. |
+| `webrtcEnabled` | Просмотр по WebRTC через WHEP. |
+| `playbackApiEnabled` | Получение сведений о потоке и диапазонах записи. |
+| `mp4Enabled` | Экспорт MP4 и видеопревью. |
+| `jpegEnabled` | Снимки JPEG. |
+| `embedPlayerEnabled` | Встроенный плеер. Ему также нужны API просмотра и выбранный медиавыход. |
+
+Для RTSP-выхода используйте `rtspOutput`, для ретрансляции MPEG-TS в
+локальную сеть — `udpMulticastOutput`. Для потока без архива `onDemand=true`
+позволяет запускать приём по запросу зрителя у `direct` и `udp_multicast`.
+
+- **Видео.** В объекте `videoTranscode` поля `mode` (`h264` или `hevc`),
+  `profile`, `level`, `refs`, `bFrames` и `fps` задают параметры кодирования.
+  Для `rateControl` со значением `cbr` или `vbr` обязателен `bitrateKbps`.
+  Деинтерлейсинг задают `deinterlace` и `fieldOrder`.
+- **Звук.** Для `audioCodec` доступны `none`, `copy`, `aac`, `add_aac` и
+  `copy_aac_webrtc_g711`. Последний сохраняет AAC для HLS и архива и
+  предоставляет G.711 по запросу WebRTC. Для AAC задайте `audioSampleRate`
+  в герцах — `8000`, `16000`, `24000` или `48000`.
+
+### Групповые операции
+
+В `POST /api/streams/bulk` передайте массив имён и одно действие из
+`start`, `stop`, `enable`, `disable`, `delete`.
+
+```json
+{"action":"start","names":["entrance-01","entrance-02"]}
+```
+
+Ответ `202 Accepted` содержит `id` задания и `pollUrl`. Проверяйте
+`GET /api/streams/bulk/{id}` до завершения задания. Сравните `ok` и
+`failed`, затем проверьте `results` по каждому потоку. Статус `completed`
+означает, что обработка завершена. Отдельные операции могли завершиться ошибкой.
+
+При `action: "delete"` записи по умолчанию сохраняются. Передавайте
+`"purgeArchive": true` только для удаления архива **всех выбранных потоков**.
+
+## Шаблоны
+
+| Метод и путь | Назначение |
+| --- | --- |
+| `GET /api/stream-templates` | Список шаблонов и поддерживаемые параметры. |
+| `GET /api/stream-templates/{name}` | Значения `settings`, связанные потоки и версия `revision`. |
+| `POST /api/stream-templates/{name}/preview` | Рассчитать последствия изменения без сохранения. |
+| `PUT /api/stream-templates/{name}` | Создать шаблон или полностью заменить `settings`. |
+| `DELETE /api/stream-templates/{name}` | Удалить неиспользуемый шаблон. Версию можно передать в параметре `revision`. |
+
+1. Прочитайте шаблон. Для изменения существующего шаблона сохраните
+   все нужные поля `settings`.
+2. Передайте предполагаемые настройки в `preview`. Для нового шаблона
+   достаточно, например, `{"settings":{"archiveEnabled":true,"retentionDays":14}}`.
+3. Проверьте списки `changedStreams`, `restartStreams` и `retentionReducedStreams`.
+4. Отправьте в `PUT` те же настройки и поле `revision` из ответа.
+   При `409 config_changed` заново запросите шаблон и пересчитайте изменения.
+   После успешного сохранения проверьте `runtimeErrors`.
+
+Назначьте шаблон через `PATCH /api/streams/entrance-01`. Поле `inherit`
+снимает локальные переопределения перечисленных параметров.
+
+```json
+{"template":"entrances","inherit":["archiveEnabled","retentionDays"]}
+```
+
+## Авторизация просмотра
+
+Права на управление DVR и права зрителя выдаются отдельно. Для каждого
+потока выберите `authMode`.
+
+| Значение | Как подключить клиента |
+| --- | --- |
+| `none` | Просмотр открыт без токена. Используйте только для намеренно открытых потоков. |
+| `static` | Передайте токен потока в параметре `token`. |
+| `authBackend` | Передайте токен зрителя в `token`. Внешняя служба проверит право на запрошенную операцию. |
+
+При отсутствии собственного значения поток наследует настройки шаблона
+и сервера. Для `authBackendUrl` порядок приоритета — поток, шаблон, сервер.
+Передайте `{"authBackendUrl":null}`, чтобы снять переопределение адреса.
+Результат можно проверить в `effectiveAuthBackendUrl`.
+
+### Подключение внешней службы авторизации
+
+DVR выполняет `GET` по настроенному URL. Для проверки используйте `name`
+(поток), `token`, `ip`, `proto`, `dvr` (признак архива) и, когда присутствует,
+`operation`. Например, `proto=hls` используется при просмотре HLS, а
+`proto=webrtc` — при подключении по WebRTC. Передавайте запросы по HTTPS
+и исключите токены из журналов.
+
+| Ответ службы | Результат |
+| --- | --- |
+| `200 OK` с телом `ok` | Просмотр разрешён. |
+| `200 OK` с `{"allowed_dvr_ranges":[]}` | Разрешён эфир, архив скрыт. |
+| `403 Forbidden` | Отказ в доступе. |
+| Служба недоступна или превышено время ожидания | DVR отклоняет запрос. |
+
+Для сеанса с повторной проверкой прав служба может вернуть
+`{"session_recheck":true}`, если DVR передал `supports_session_recheck=1`.
+Отзыв разрешения завершает активный просмотр при следующей проверке.
+
+Для скачивания архива или таймлапса в MP4 DVR запрашивает отдельное
+разрешение с `operation=archive_mp4_export`, `proto=hls` и `dvr=true`.
+В совместимых версиях Portal может передать логин для нанесения на копию.
+См. [маркировку MP4 в SesamePortal](SESAME-PORTAL-API.ru.md#маркировка-mp4).
+При прямой интеграции с RBT поддерживается разрешение JSON-RPC с `"result":true`.
+
+### Доступ к сегментам HLS
+
+По умолчанию DVR проверяет токен при получении плейлиста. Администратор
+может включить `segmentTokenAuthEnabled` для проверки также при загрузке
+сегментов и файлов инициализации в режимах `static` и `authBackend`.
+При прямой выдаче медиа через веб-сервер проверьте, что тот применяет
+ту же политику доступа.
+
+Клиент должен использовать ссылки из плейлиста **со всеми параметрами**,
+включая запросы отдельных диапазонов байтов. Время кеширования разрешений
+HTTP Auth Backend задаёт `authBackendCacheTtlSeconds` — от 1 до 3600 секунд,
+по умолчанию 60. При отзыве доступа учитывайте этот срок.
+
+## Видео и архив
+
+Вместо `{name}` подставьте имя потока. Для защищённого потока передайте
+токен просмотра. Если URL уже содержит параметры, добавьте `&token=...`.
+
+| Метод и путь | Что получает клиент |
+| --- | --- |
+| `GET /{name}/embed.html` | Встроенный плеер. Параметр `dvr=true` запрашивает режим с архивом при наличии прав. |
+| `GET /{name}/playback_info.json` | Доступные режимы просмотра, кодеки и сведения об архиве. |
+| `GET /{name}/live.m3u8` | Эфир по HLS. Для нескольких вариантов качества возвращается главный плейлист. Также доступен `index.m3u8`. |
+| `GET /{name}/llhls.m3u8` | Эфир с низкой задержкой при включённом LL-HLS. |
+| `GET /{name}/mpegts` | Непрерывный MPEG-TS по HTTP с типом `video/mp2t`. |
+| `GET /{name}/preview.jpg` | Последний снимок JPEG. |
+| `GET /{name}/preview.mp4` | Видеопревью. |
+| `GET /{name}/{timestamp}-preview.jpg` | Снимок, ближайший к указанной секунде Unix. |
+
+Для MPEG-TS по HTTP включите HLS и используйте незашифрованный поток.
+Поддерживаются `udp_multicast_passthrough` и источники `direct`,
+`udp_multicast`, `push`, `video_file` с транскодированием видео в H.264/HEVC
+или звука в режиме `aac` либо `add_aac`. Запись архива необязательна.
+
+### Как найти и скачать запись
+
+1. Запросите `GET /{name}/recording_status.json` с токеном зрителя.
+2. Найдите подходящий интервал в массиве `ranges`. Начало задаёт `from`,
+   длительность в секундах — `duration`.
+3. Подставьте начало и длительность нужного фрагмента в адрес MP4.
 
 ```bash
-curl -H "Content-Type: application/json" \
-  -H "X-Management-Token: $TOKEN" \
-  -d '{
-    "nodes": [
-      {"nodeId":"dvr-a","baseUrl":"https://dvr-a.example","physicalHost":"host-a","storageWritableBytes":500000000000,"cpuCores":8},
-      {"nodeId":"dvr-b","baseUrl":"https://dvr-b.example","physicalHost":"host-b","storageWritableBytes":500000000000,"cpuCores":8}
-    ],
-    "streams": [
-      {"streamName":"cam1","masterNodeId":"dvr-a","bitrateBitsPerSec":4000000,"maxCoveredDowntimeSec":3600}
-    ],
-    "safetyFactor": 1.3
-  }' \
-  https://dvr-a.example/api/failover/placement/plan
+curl --fail-with-body --silent --show-error --get \
+  --data-urlencode "token=$VIEW_TOKEN" \
+  "$DVR_URL/entrance-01/recording_status.json"
 ```
 
-`plan.assignments` содержит выбранный `backupNodeId`,
-`requiredBackupBytes`, estimated bitrate и warning codes. `failureScenarios`
-показывает, перегрузит ли отказ одной Master-ноды оставшиеся Backup-ноды.
-`patches` можно передать в `/api/failover/placement/apply`; endpoint применяет
-только patches с `nodeId`, совпадающим с текущей DVR-нодой, остальные помечает
-как `skipped`. Для проверки без изменения конфига передайте `dryRun: true`.
+Пример ответа для десятиминутной записи.
 
-`repair-ack` сохраняет acknowledged ranges в failover event store. Backup cleanup
-читает эти ranges, ждёт `deleteGraceSec` из payload или default grace, удаляет
-соответствующие segment files и обновляет hour/camera/catalog indexes через
-штатный retention path. Если cleanup удаляет сегменты из-за quota, а не только
-из-за ack/retention, событие пишется warning-уровнем и содержит `deleteReasons`.
-Каждый cleanup-проход также сохраняет отдельный `cleanupStatus` в failover
-event store и возвращается в `cleanupState.summary` stream status. В summary
-есть `backupArchiveUsage`: суммарные bytes/segments backup-архива, covered
-range, `estimatedCoveredDowntimeSec`, acknowledged/unacknowledged usage и
-разбивка usage по failover-интервалам из event log.
+```json
+[
+  {
+    "stream": "entrance-01",
+    "archiveEnabled": true,
+    "ranges": [{"from": 1780300800, "duration": 600}]
+  }
+]
+```
 
-Repair-проход по умолчанию использует обычные playback endpoints Backup:
-`recording_status.json` для карты ranges, затем `dvr.m3u8?start=...&end=...`
-для segment URLs missing intervals, затем `/dvr/...` или `/dvr/v/...` для
-скачивания media bytes. `/api/failover/streams/:stream/segments` остаётся
-доступным machine-readable manifest endpoint для случаев, где нужны
-дополнительные metadata/checksum/volume fields, но не является отдельным media
-path. Repair делает bounded retry для чтения ranges/playlist/media bytes с
-Backup. Media download пишет во временный файл; если попытка оборвалась после
-частичного тела, следующая попытка продолжает скачивание с размера этого temp
-file через HTTP `Range: bytes=<offset>-`. Если сервер игнорирует Range и
-возвращает `200`, temp file перезаписывается полным телом. После финальной
-ошибки временный файл удаляется.
-
-Если Backup содержит сегменты, пересекающиеся с локальными Master-сегментами
-за тот же период, repair не импортирует эти Backup-сегменты. В summary такого
-прохода возвращаются `overlapSegments`, `splitBrainSuspected=true`, а в
-`results` соответствующие элементы имеют `status=skipped` и
-`reason=overlaps_local_archive`. Это защищает playback от дублей и
-немонотонных DTS/PTS при split-brain; локальный Master segment имеет
-приоритет, Backup заполняет только реальные gaps.
-
-Если в Master-настройке включено `failover.repair.deleteOnBackup=true`, после
-успешного прохода Master отправляет `repair-ack` на Backup для сегментов,
-которые были импортированы или уже покрыты локальным Master-архивом. В payload
-используется `failover.repair.deleteGraceSec`. Для этого `peerUrl` должен
-содержать token, который проходит failover write-auth на Backup
-(`management_token`/failover token). Иначе repair завершится, но в summary будет
-`repairAckStatus="failed"`, а Backup продолжит хранить эти диапазоны как
-unacknowledged.
-
-Практические команды для проверки отказа Master, оценки покрытого downtime и
-ручного repair описаны в `docs/dvr-cluster-failover-runbook.ru.md`.
-
-### Static JPEG Stream Example
+Так можно скачать первую минуту этого интервала.
 
 ```bash
-SOURCE=$(curl -sS -X PUT \
-  -H "Authorization: Bearer $TOKEN" \
-  --data-binary @offline.jpg \
-  http://127.0.0.1:3000/api/streams/offline/static-image | jq -r .source)
-
-curl -X POST \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d "{\"name\":\"offline\",\"sourceType\":\"image\",\"source\":\"$SOURCE\",\"enabled\":true}" \
-  http://127.0.0.1:3000/api/streams
+curl --fail --silent --show-error --get \
+  --data-urlencode "token=$VIEW_TOKEN" \
+  --output entrance-01.mp4 \
+  "$DVR_URL/entrance-01/archive-1780300800-60.mp4"
 ```
 
-## Flussonic-Compatible Stream API
+При разрывах записи DVR может выгрузить только доступные фрагменты.
+Проверьте длительность файла. Если `ranges` пуст, проверьте срок хранения,
+наличие записи и права зрителя на архив.
 
-| Метод | Путь | Body/Query | Назначение |
-| --- | --- | --- | --- |
-| `GET` | `/streamer/api/v3/streams` | `select`, `limit`, `stats.alive`, `stats.running`, `stats.bytes_in` | Список потоков в формате, близком к Flussonic. |
-| `GET` | `/streamer/api/v3/streams/:name` | - | Один поток в Flussonic-compatible формате. |
-| `PUT` | `/streamer/api/v3/streams/:name` | Flussonic stream body | Создать/обновить поток или выключить через `disabled:true`. |
+| Метод и путь | Параметры и результат |
+| --- | --- |
+| `GET /{name}/recording_status.json` | Все доступные интервалы в формате, совместимом с Flussonic. |
+| `GET /{name}/ranges.json` | `from` и `duration`. Интервалы в заданном окне. |
+| `GET /{name}/timeline_ranges.json` | `from` и `to`. Для обобщения шкалы можно задать `bucket` в секундах. |
+| `GET /{name}/motion_events.json` | События движения за период `from`–`to`. |
+| `GET /{name}/dvr.m3u8` | Архив HLS за период `start`–`end` в секундах Unix или ISO 8601. Для растущего плейлиста добавьте `sliding=1`. |
+| `GET /{name}/index-{from}-{duration}.m3u8` | Архив HLS за заданное число секунд. |
+| `GET /{name}/motion_dvr.m3u8` | Фрагменты с движением за период `start`–`end`. |
+| `GET /{name}/motion_dvr_map.json` | Соответствие времени воспроизведения и времени архива для того же периода. |
+| `GET /{name}/timelapse.m3u8` | Таймлапс. Для выбора периода передайте `start` и `end`. |
+| `GET /{name}/archive-{from}-{duration}.mp4` | Скачать фрагмент архива. |
+| `GET /{name}/timelapse-{from}-{duration}.mp4` | Скачать таймлапс. |
 
-Supported input mapping:
+### WebRTC через WHEP
 
-- `inputs[0].url` -> `source`
-- `disabled` -> inverse `enabled`
-- `dvr.expiration` seconds -> `retentionDays`
-- `on_play.url` -> global `authBackendUrl` and stream `authMode=authBackend`
+1. Передайте SDP-предложение в `POST /{name}/whep/` с типом
+   `application/sdp`. Ответ `201 Created` содержит SDP-ответ и заголовок
+   `Location` с адресом сеанса.
+2. Для дополнительных ICE-кандидатов отправляйте `PATCH` по полученному
+   адресу с типом `application/trickle-ice-sdpfrag`.
+3. Когда просмотр завершён, отправьте `DELETE` по тому же адресу.
 
-Удаление через Flussonic `DELETE` не реализовано намеренно. Для удаления из
-внешней интеграции используйте `PUT` с `{"name":"cam","disabled":true}`.
+Для защищённого потока передавайте токен просмотра также в запросах
+`PATCH /{name}/whep/{session_id}` и `DELETE /{name}/whep/{session_id}`.
+Заголовок `Location` не содержит токена. При успехе оба запроса возвращают
+`204 No Content`.
 
-Пример поиска проблемных running streams без входящего потока:
+### Импорт архива из Flussonic
 
-```text
-GET /streamer/api/v3/streams?select=name&stats.alive=false&stats.running=true&limit=1000&stats.bytes_in=0
+Для уже созданного потока используйте токен управления. Даты импорта
+передаются в **миллисекундах**. По каждому потоку отслеживайте отдельное задание.
+
+| Метод и путь | Назначение |
+| --- | --- |
+| `POST /api/streams/{name}/archive-import/probe` | Получить доступные интервалы. Тело — `{"sourceUrl":"https://source.example.org/entrance-01/index.m3u8"}`. |
+| `POST /api/streams/{name}/archive-import/start` | Начать перенос. Поля `fromMs`, `toMs` задают границы, `maxBytesPerSecond` — ограничение скорости. |
+| `GET /api/streams/{name}/archive-import` | Прогресс и результат. |
+| `POST /api/streams/{name}/archive-import/pause` | Приостановить перенос. |
+| `POST /api/streams/{name}/archive-import/resume` | Продолжить. При необходимости передать новый `maxBytesPerSecond`. |
+| `POST /api/streams/{name}/archive-import/stop` | Остановить перенос. Уже импортированные записи сохраняются. |
+
+## ONVIF и PTZ
+
+Для настройки ONVIF используйте токен управления. Имя потока `name` и
+идентификатор устройства `id` могут различаться.
+
+| Метод и путь | Назначение |
+| --- | --- |
+| `GET /api/onvif/devices` | Список устройств и их идентификаторы. |
+| `POST /api/onvif/devices/scan-stream` | Найти устройство для потока. Пример тела — `{"name":"entrance-01","dryRun":true}`. |
+| `POST /api/onvif/devices/ensure-stream` | Создать или привязать устройство по имени потока `name` и настройкам `device`. |
+| `POST /api/onvif/devices` | Добавить устройство. Укажите `host`, `port`, `path` и учётные данные камеры. |
+| `PATCH /api/onvif/devices/{id}` | Изменить параметры устройства. |
+| `POST /api/onvif/devices/{id}/check` | Проверить подключение и доступные функции. |
+| `DELETE /api/onvif/devices/{id}` | Удалить устройство из конфигурации. |
+| `GET /api/onvif/devices/{id}/motion` | Получить настройки детектора движения, если камера поддерживает эту операцию. |
+| `PUT /api/onvif/devices/{id}/motion` | Настроить детектор. |
+| `POST /api/onvif/devices/{id}/events/subscribe` | Включить подписку на события. |
+| `GET /api/onvif/devices/{id}/events/status` | Проверить состояние подписки. |
+| `GET /api/onvif/devices/{id}/events` | Получить журнал событий. Страницы задаются через `page` и `pageSize`. |
+| `POST /api/onvif/devices/{id}/events/unsubscribe` | Отключить подписку. |
+| `GET /api/onvif/events/subscriptions` | Проверить подписки всех устройств. |
+
+Для PTZ привяжите устройство к потоку. Администратор может запросить
+`GET /api/streams/{name}/ptz_devices`. Для управления из плеера нужны права
+зрителя на PTZ. Возможности возвращает `GET /{name}/ptz.json`. Команды
+передаются методом `POST /{name}/ptz/{action}`. Для сеанса и очереди
+используются `session`, `status`, `join`, `leave`, для перемещения —
+`move`, `step` и `stop`.
+
+## SesameAgent v2
+
+Требуется опция `edge_agent`. Приложение администратора создаёт приглашение
+на DVR. Владелец удалённого объекта использует его для подключения агента.
+
+1. Отправьте `POST /api/agents/pairing-invitations` с адресом DVR, доступным
+   агенту, и сроком действия приглашения в секундах.
+
+   ```json
+   {
+     "serverUrl": "https://dvr.example.org",
+     "displayName": "Склад",
+     "ttlSeconds": 900
+   }
+   ```
+
+2. Из ответа `201 Created` передайте владельцу агента одноразовый
+   `pairingInvitation.pairingCode` по защищённому каналу. После подключения
+   получите `id` из `GET /api/agents`.
+3. Запросите `GET /api/agents/{id}/streams` и выберите идентификатор потока
+   на агенте. Подготовьте на DVR поток типа `push` для этого агента.
+4. Создайте привязку через `PUT /api/agents/{id}/bindings/{stream_id}`.
+   Поле `serverStreamName` задаёт имя потока DVR. Транспорт и параметры
+   шифрования должны соответствовать настройкам агента.
+5. Проверьте привязку и поступление видео. Для удалённых команд владелец
+   объекта отдельно разрешает управление.
+
+| Метод и путь | Назначение |
+| --- | --- |
+| `GET /api/agents/pairing-invitations` | Список приглашений. |
+| `GET /api/agents/pairing-invitations/{id}` | Статус приглашения и срок действия. |
+| `DELETE /api/agents/pairing-invitations/{id}` | Отозвать приглашение. |
+| `GET /api/agents/{id}` | Карточка агента. |
+| `PATCH /api/agents/{id}` | Изменить параметры агента. |
+| `GET /api/agents/{id}/bindings` | Список привязок. |
+| `GET /api/agents/{id}/bindings/{stream_id}` | Привязка одного потока. |
+| `DELETE /api/agents/{id}/bindings/{stream_id}` | Снять привязку и прекратить соответствующую публикацию. |
+| `GET /api/agents/{id}/streams/{stream_id}/snapshot.jpg` | Снимок камеры при наличии права управления. |
+| `GET /api/agents/{id}/streams/{stream_id}/onvif/events` | События ONVIF потока агента. |
+| `POST /api/agents/{id}/diagnostics` | Запросить диагностику. |
+| `GET /api/agents/{id}/logs` | Журнал агента. |
+| `POST /api/agents/{id}/revoke` | Отозвать разрешение агента на подключение. |
+| `DELETE /api/agents/{id}` | Удалить агента. |
+
+Для разработчиков агента см. [протокол SesameAgent v2](edge-agent-api.ru.md).
+Одноразовое подключение `POST /api/agent/v2/pair` и канал WebSocket
+`GET /agent/v2/connect` использует сам агент. Токен управления DVR ему
+передавать не нужно.
+
+## Dahua Auto Register
+
+Требуются поддержка Auto Register на устройстве, шлюз NetSDK на Linux x86-64
+и опция `vendor-agent`. Камера или регистратор подключается к DVR по Device ID.
+
+| Метод и путь | Назначение |
+| --- | --- |
+| `GET /api/agent-ingress/dahua/agents` | Состояние шлюза и устройств. Проверьте `available`, `enabled`, `running` и массив `agents`. |
+| `PATCH /api/agent-ingress/dahua/settings` | Задать `enabled`, `bindAddress` и TCP-порт `port` в диапазоне 1024–65535. |
+| `POST /api/agent-ingress/dahua/agents` | Зарегистрировать устройство. Обязательные поля — `id`, `username`, `password`. |
+| `PATCH /api/agent-ingress/dahua/agents/{id}` | Изменить устройство. Для смены логина или изменения ограничения `peerIp` требуется пароль. |
+| `GET /api/agent-ingress/dahua/agents/{id}/streams` | Список потоков устройства и используемых каналов. |
+| `POST /api/agent-ingress/dahua/agents/{id}/streams` | Создать поток с архивом для выбранного канала. |
+| `DELETE /api/agent-ingress/dahua/agents/{id}` | Удалить привязку устройства. При наличии связанных потоков вернётся `409 agent_has_streams`. |
+
+Для многоканального регистратора проверьте `channelCount` после подключения.
+В версиях с поддержкой выбора канала передайте `channel` от 1 до 256.
+По умолчанию выбирается канал 1. Для каждого канала задайте отдельное имя.
+
+Пример тела `POST /api/agent-ingress/dahua/agents/demo-nvr/streams` для
+четвёртого входа регистратора.
+
+```json
+{"name":"entrance-04","displayName":"Въезд","channel":4}
 ```
 
-## ONVIF API
+Ответ `201 Created` содержит `{"stream":{"name":"entrance-04","channel":4}}`.
+При `422 invalid_dahua_channel` сверьте номер с числом входов устройства.
 
-| Метод | Путь | Body/Query | Назначение |
-| --- | --- | --- | --- |
-| `GET` | `/api/onvif/devices` | `q`, `page`, `pageSize` | Список ONVIF устройств. |
-| `POST` | `/api/onvif/devices/scan` | - | Сканирует ONVIF candidates из RTSP sources в config. |
-| `POST` | `/api/onvif/devices/scan-stream` | `{"name":"stream","dryRun":true}` | Сканирует ONVIF device для одного stream. |
-| `POST` | `/api/onvif/devices/capabilities/check` | `{"ids":["..."]}` | Batch capabilities check, max 200 ids. |
-| `POST` | `/api/onvif/devices/bulk` | `{"action":"...","ids":["..."]}` | Batch операции над ONVIF devices. |
-| `POST` | `/api/onvif/devices` | Device body | Добавляет устройство. |
-| `PUT` | `/api/onvif/devices/:id` | Device body | Полное обновление устройства. |
-| `PATCH` | `/api/onvif/devices/:id` | Device patch | Частичное обновление устройства. |
-| `DELETE` | `/api/onvif/devices/:id` | - | Удаляет устройство и останавливает events collector. |
-| `POST` | `/api/onvif/devices/:id/check` | - | Проверяет устройство и capabilities. |
-| `GET` | `/api/onvif/devices/:id/events/status` | - | Runtime status events collector. |
-| `GET` | `/api/onvif/events/subscriptions` | - | Список всех event collectors. |
-| `POST` | `/api/onvif/events/subscriptions/bulk` | `{"action":"start","ids":["..."]}` | Batch start/stop collectors. |
-| `POST` | `/api/onvif/devices/:id/events/subscribe` | - | Включает и запускает PullPoint collector. |
-| `POST` | `/api/onvif/devices/:id/events/unsubscribe` | - | Останавливает collector и выключает `eventsEnabled`. |
-| `GET` | `/api/onvif/devices/:id/events` | см. ниже | Список/таймлайн событий. |
-| `DELETE` | `/api/onvif/devices/:id/events` | - | Удаляет сохранённые события устройства. |
+## Flussonic API
 
-Device body:
+Доступны два равнозначных префикса — `/streamer/api/v3` и `/flussonic/api/v3`.
+Используйте токен управления SesameDVR. Совместимость распространяется
+на перечисленные операции.
+
+| Метод и путь | Назначение |
+| --- | --- |
+| `GET /streamer/api/v3/config/stats` | Статистика сервера. |
+| `GET /streamer/api/v3/streams` | Список. Для выбора полей и ограничения ответа передайте `select` и `limit`. |
+| `GET /streamer/api/v3/streams/{name}` | Карточка потока. |
+| `PUT /streamer/api/v3/streams/{name}` | Создать или изменить поток. |
+| `DELETE /streamer/api/v3/streams/{name}` | Остановить поток и удалить конфигурацию. Архив сохраняется. Ответ `204 No Content`. |
+| `POST /streamer/api/v3/streams/{name}/dvr/export` | Выгрузить MP4 на сервер или в совместимое с S3 хранилище. Параметры запроса — `from`, `duration` и `path`. |
+| `DELETE /streamer/api/v3/streams/{name}/dvr/ranges` | Удалить сегменты, пересекающие интервал. В теле JSON передайте `from` и `duration` в секундах. Операция выполняется асинхронно. |
+
+Пример `PUT /streamer/api/v3/streams/entrance-01` для RTSP-источника
+с семидневным архивом и выбранными способами просмотра.
 
 ```json
 {
-  "id": "cam1",
-  "name": "cam1",
-  "host": "10.0.0.10",
-  "port": 80,
-  "path": "/onvif/device_service",
-  "username": "admin",
-  "password": "secret",
-  "enabled": true,
-  "eventsEnabled": false,
-  "eventsPullIntervalMs": 5000,
-  "sourceStreams": ["cam1"]
+  "name": "entrance-01",
+  "inputs": [{"url": "rtsp://camera.example.org:554/live", "output_audio": "aac"}],
+  "dvr": {"expiration": 604800},
+  "on_play": {"url": "https://auth.example.org/play"},
+  "protocols": {"whitelist": true, "hls": true, "api": true, "player": true}
 }
 ```
 
-Events query:
+- `inputs[0].url` задаёт источник. Для `inputs[0].output_audio` допустимы
+  `keep`, `Off`, `aac` и `add_aac`.
+- `dvr.expiration` задаёт срок хранения в секундах. Для выключения
+  потока с сохранением настроек используйте `disabled: true`.
+- `on_play.url` устанавливает Auth Backend **только для этого потока**.
+  При отсутствии `on_play` настройки сохраняются. `on_play: null` снимает
+  переопределение URL и сохраняет проверку доступа.
+- `protocols` управляет выходами `hls`, `cmaf` (LL-HLS), `webrtc`, `api`,
+  `mp4`, `jpeg` и `player`. При `whitelist: true` пропущенные выходы выключены.
+  При `false` или отсутствии `whitelist` внутри объекта они включены.
+  Если не передавать `protocols`, текущие настройки сохраняются.
+  `protocols: null` возвращает исходные значения.
 
-- `from`, `to`: Unix seconds, milliseconds, or ISO-like time accepted by parser.
-- `page`, `pageSize`/`limit`: page of list events, max `2000`.
-- `before`, `after`: cursor-like filters by event time.
-- `events=false`: не возвращать list events, только timeline chunk.
-- `timeline=true`: добавить `timelineEvents`.
-- `timelineFrom`, `timelineTo`: границы timeline chunk.
-- `timelineCarry=true`: добавить последнее событие перед `timelineFrom`.
+Для поиска запущенных потоков без входящего трафика используйте фильтры
+`stats.alive=false`, `stats.running=true` и `stats.bytes_in=0`. Поле
+`stats.bytes_in_total` содержит накопленный счётчик принятых байтов.
 
-## SesameAgent API
+## Хранилище
 
-Подробный контракт SesameAgent описан отдельно:
-[docs/edge-agent-api.ru.md](./edge-agent-api.ru.md).
+`GET /api/config` возвращает настройки сервера. `PATCH /api/config` меняет
+переданные параметры. Перед изменением вложенных объектов и списков
+прочитайте их текущее содержимое и сохраните нужные значения.
+`GET /api/config/multi-bitrate-streams` возвращает настройки групп качества.
 
-| Метод | Путь | Body/Query | Назначение |
-| --- | --- | --- | --- |
-| `GET` | `/api/agents` | - | Список инстансов SesameAgent. |
-| `POST` | `/api/agents` | Agent body | Создать agent и enrollment. |
-| `POST` | `/api/agents/enroll` | Enrollment body | Enrollment handshake от agent. |
-| `GET` | `/api/agents/:id` | - | Один agent. |
-| `PUT` | `/api/agents/:id` | Agent body/patch | Обновить agent. |
-| `PATCH` | `/api/agents/:id` | Agent patch | Обновить agent. |
-| `DELETE` | `/api/agents/:id` | - | Удалить agent. |
-| `POST` | `/api/agents/:id/enrollment-password` | `{"password":"..."}` | Задать enrollment password. |
-| `POST` | `/api/agents/:id/revoke` | - | Revoke agent. |
-| `POST` | `/api/agents/:id/rotate-secret` | - | Ротация agent secret. |
-| `GET` | `/api/agents/:id/cameras` | - | Камеры, известные agent. |
-| `PUT` | `/api/agents/:id/cameras` | `{"cameras":[...]}` | Заменить список камер agent. |
-| `GET` | `/api/agents/:id/cameras/:camera_id/snapshot.jpg` | `fresh`, `timeoutMs` | Получить snapshot через agent. |
-| `GET` | `/api/agents/:id/cameras/:camera_id/onvif/events` | same as agent event store | События agent camera. |
-| `PUT` | `/api/agents/:id/cameras/:camera_id/config` | Camera config body | Создать/обновить config камеры agent. |
-| `DELETE` | `/api/agents/:id/cameras/:camera_id/config` | - | Удалить локальный config камеры agent. |
-| `POST` | `/api/agents/:id/onvif/events/batch` | Batch events | Приём ONVIF events от agent; agent-auth. |
-| `POST` | `/api/agents/:id/cameras/scan` | Optional command body | Команда agent: scan ONVIF cameras. |
-| `PUT` | `/api/agents/:id/remote-config` | Remote config body | Обновить remote config agent. |
-| `POST` | `/api/agents/:id/diagnostics` | Optional command body | Команда agent: diagnostics. |
-| `GET` | `/api/agents/:id/logs` | - | Logs agent. |
-| `GET` | `/api/agents/:id/commands` | - | Commands history/queue. |
-| `POST` | `/api/agents/:id/commands` | `{"command":"...","payload":{},"timeoutMs":...}` | Произвольная команда agent. |
-| `GET` | `/agent/v1/connect` | headers/query auth, WebSocket upgrade | Persistent WebSocket channel agent -> Sesame DVR. |
+| Метод и путь | Назначение |
+| --- | --- |
+| `GET /api/storage/volumes` | Состояние томов в `volumes` и сводка `summary`. |
+| `POST /api/storage/volumes/{volume_id}/writable-off` | Запретить новые записи, сохранив чтение. |
+| `POST /api/storage/volumes/{volume_id}/writable-on` | Снова разрешить запись на том. |
+| `POST /api/storage/volumes/{volume_id}/drain` | Прекратить назначение новых записей на том и дать активным операциям завершиться. |
+| `POST /api/storage/volumes/{volume_id}/disable` | Исключить том из чтения и записи. |
+| `POST /api/storage/volumes/{volume_id}/enable` | Включить том. Проверьте разрешение на запись отдельно. |
+| `POST /api/storage/volumes/{volume_id}/audit` | Проверить каталог тома. |
+| `POST /api/storage/volumes/{volume_id}/rebuild-catalog` | Запустить пересборку каталога. |
+| `GET /api/storage/catalog-jobs` | Список заданий проверки и пересборки. |
+| `GET /api/storage/catalog-jobs/{job_id}` | Статус выбранного задания. |
+| `POST /api/storage/catalog-jobs/{job_id}/cancel` | Запросить отмену задания. |
+| `GET /api/system/metadata/status` | Состояние размещения метаданных камер и томов. |
+| `GET /api/system/metadata/cameras/status` | Прогресс переноса метаданных камер. |
 
-## Push Ingest Callback API
+Перед обслуживанием диска убедитесь, что другие тома принимают записи.
+Отключение тома делает архив на нём временно недоступным. Порядок подготовки
+и проверки томов приведён в [инструкции по хранилищу](dvr-storage-configuration.ru.md).
 
-Эти endpoints вызываются RTMP/SRT frontend'ом или интеграционным publish
-слоем. Они принимают query string, `application/x-www-form-urlencoded` или JSON.
+### Резервирование между DVR
 
-| Метод | Путь | Поля | Назначение |
-| --- | --- | --- | --- |
-| `GET` | `/api/push-ingest/sessions` | - | Active push sessions. |
-| `POST` | `/api/push-ingest/rtmp/publish` | `streamName`/`stream`/`name`, `token`/`publishToken`, optional `args` | Authorize and open publish session. |
-| `POST` | `/api/push-ingest/rtmp/update` | `sessionId` или stream name, bytes/codecs stats | Heartbeat/stats update. |
-| `POST` | `/api/push-ingest/rtmp/done` | `sessionId` или stream name, `reason` | Закрыть publish session. |
+При наличии функции `dvr_failover` для автоматизации используйте следующие
+операции. Для управления укажите токен управления соответствующего DVR.
 
-## Sessions And Logs
+| Метод и путь | Назначение |
+| --- | --- |
+| `GET /api/failover/streams/{name}/health` | Проверить состояние приёма и записи потока. |
+| `GET /api/failover/nodes/local/resources` | Проверить доступные ресурсы узла. |
+| `POST /api/failover/placement/plan` | Рассчитать размещение резервных потоков без применения изменений. |
+| `POST /api/failover/placement/apply` | Применить план для выбранного узла. |
+| `POST /api/failover/streams/{name}/backup/start` | Запустить резервную запись. |
+| `POST /api/failover/streams/{name}/backup/stop` | Остановить резервную запись. |
+| `POST /api/failover/streams/{name}/repair/run` | Запустить восстановление недостающих интервалов на основном сервере. |
 
-| Метод | Путь | Query | Назначение |
-| --- | --- | --- | --- |
-| `GET` | `/api/sessions` | - | Active WebRTC, HLS и playback client counters. |
-| `GET` | `/api/logs` | `limit` | Merged Sesame DVR + ONVIF runtime event log, max `1000`. |
+После восстановления проверьте интервалы записи на основном сервере.
+См. [проверку переключения и восстановления архива](dvr-cluster-failover-runbook.ru.md).
 
-## ONVIF Runtime Internal API
+## Мониторинг
 
-Когда ONVIF collectors вынесены в отдельный сервис, DVR runtime проксирует часть
-команд во внутренний ONVIF runtime. Эти endpoints не предназначены как внешний
-публичный API.
+| Метод и путь | Назначение |
+| --- | --- |
+| `GET /api/system/version` | Версия установленного сервера. |
+| `GET /api/system/features` | Доступные функции. |
+| `GET /api/system/status` | Текущее состояние DVR. |
+| `GET /api/system/history` | История метрик. Период и число точек задают `range` и `max_points`. |
+| `GET /api/system/stream-bitrate-history` | История битрейта. Передайте `name`, `range` и `max_points`. |
+| `GET /api/sessions` | Сведения о клиентах просмотра. |
+| `GET /api/logs` | Журнал DVR. Доступны фильтры `level`, `source`, `query` и ограничение `limit`. |
+| `GET /metrics` | Метрики OpenMetrics для Prometheus при включённой публикации. |
 
-| Метод | Путь | Назначение |
-| --- | --- | --- |
-| `GET` | `/api/onvif/events/subscriptions` | Runtime collectors snapshot. |
-| `GET` | `/api/logs` | Runtime logs. |
-| `GET` | `/api/system/beam_profile` | BEAM profile ONVIF service. |
-| `GET` | `/api/onvif/devices/:id/events/status` | Collector status. |
-| `POST` | `/api/onvif/runtime/config/reload` | Reload config in ONVIF runtime. |
-| `POST` | `/api/onvif/runtime/devices/:id/events/subscribe` | Runtime-only subscribe. |
-| `POST` | `/api/onvif/runtime/devices/:id/events/unsubscribe` | Runtime-only unsubscribe. |
+## Ошибки
 
-## Common Error Shape
+Проверяйте HTTP-статус до разбора тела. API управления обычно возвращает
+JSON с полем `error`, например `{"error":"stream_not_found"}`. При запросе
+видео ответ с ошибкой может быть обычным текстом.
 
-Management JSON endpoints обычно возвращают:
+| HTTP | Действия клиента |
+| --- | --- |
+| `400` | Проверьте формат тела и обязательные поля. |
+| `401` | Проверьте заголовок и актуальность токена управления. |
+| `403` | Для управления проверьте разрешение удалённого доступа. Для просмотра — права на поток, архив или PTZ. Для дополнительных функций проверьте лицензию. |
+| `404` | Проверьте имя потока, ID объекта и доступность запрошенного выхода. |
+| `409` | Прочитайте текущее состояние объекта. Например, `stream_already_exists` означает, что поток с таким именем уже есть. |
+| `422` | Исправьте значения полей или их сочетание с учётом кода ошибки. |
+| `503` | Источник или сервис временно недоступен. Проверьте его состояние перед повтором. |
 
-```json
-{"error": "error_code", "reason": "..."}
-```
-
-Playback/media endpoints могут возвращать plain text ошибки (`403 Forbidden`,
-`404 Not found`, `503 ...`) для совместимости с плеерами и media clients.
+При обрыве связи во время изменения конфигурации сначала запросите состояние
+объекта. Для асинхронной операции проверьте выданный идентификатор задания.
