@@ -53,6 +53,7 @@ trait CamerasPages
                 $current = $id > 0 ? Repo::camera($id) : null;
                 $editToken = (string)Util::post('camera_edit_token');
                 $snapshot = self::cameraEditSnapshot($current, $editToken);
+                $blocked = Util::checkbox('blocked');
                 $selection = Util::post('server_selection') === 'auto' ? 'auto' : 'manual';
                 $controlMode = self::cameraControlMode(Util::post('dvr_control_mode', $current['dvr_control_mode'] ?? 'managed'));
                 $serverId = (int)Util::post('server_id', 0) ?: null;
@@ -78,11 +79,17 @@ trait CamerasPages
                     $message = I18n::t('cameras.invalidStreamName', 'Technical stream name must start with a Latin letter or digit and can contain only Latin letters, digits, dot, hyphen, and underscore, up to 128 characters.');
                 } elseif ($controlMode === 'managed' && $sourceUrl === '') {
                     $message = I18n::t('cameras.sourceRequired', 'Source URL is required for full DVR management mode');
-                } elseif ($id > 0 && $controlMode !== 'read_only' && empty($snapshot['loaded'])) {
+                } elseif (($id > 0 && $controlMode !== 'read_only' && empty($snapshot['loaded']))
+                    || ($current && !$snapshot && $blocked !== (int)$current['blocked'])) {
                     $message = self::t('cameras.settingsReloadRequired', 'Reload the camera settings before saving. No changes were saved.');
                 } else {
                     $maxBytes = self::cameraEventArchiveMaxBytesFromPost();
                     $baseline = $snapshot['camera'] ?? null;
+                    if ($current && $controlMode === 'read_only'
+                        && (!$baseline || $blocked === (int)$baseline['blocked'])) {
+                        // An untouched checkbox in an older tab must not undo a newer access decision.
+                        $blocked = null;
+                    }
                     $retentionDays = Util::post('retention_days', $current['retention_days'] ?? '7d');
                     if ($controlMode === 'read_only' && ($current['dvr_control_mode'] ?? null) === 'read_only'
                         && $baseline !== null && $retentionDays === $baseline['retention_days']) {
@@ -119,14 +126,14 @@ trait CamerasPages
                         $controlMode,
                         Util::checkbox('watermark_enabled'),
                         self::watermarkIntensity(Util::post('watermark_intensity', 16)),
-                        Util::checkbox('blocked'),
+                        $blocked,
                         $stream,
                     ];
                     try {
                         if ($id > 0) {
                             $resetObserved = (int)$current['server_id'] !== (int)$serverId || $current['dvr_stream_name'] !== $stream
                                 ? ', dvr_retention_days=NULL, dvr_archive_enabled=NULL' : '';
-                            $pdo->prepare('UPDATE cameras SET name=?, source_url=?, server_id=?, server_selection=?, latitude=?, longitude=?, direction_deg=?, view_angle_deg=?, retention_days=?, archive_enabled=?, webrtc_fast_start=?, event_archive_retention_enabled=?, event_archive_max_bytes=?, event_archive_max_duration=?, event_archive_max_age=?, timelapse_enabled=?, timelapse_frames_per_hour=?, timelapse_retention_days=?, timelapse_playback_fps=?, direct_archive_video_timeline_repair_mode=?, audio_codec=?, dvr_control_mode=?, watermark_enabled=?, watermark_intensity=?, blocked=?, dvr_stream_name=?, updated_at=?' . $resetObserved . ' WHERE id=?')
+                            $pdo->prepare('UPDATE cameras SET name=?, source_url=?, server_id=?, server_selection=?, latitude=?, longitude=?, direction_deg=?, view_angle_deg=?, retention_days=?, archive_enabled=?, webrtc_fast_start=?, event_archive_retention_enabled=?, event_archive_max_bytes=?, event_archive_max_duration=?, event_archive_max_age=?, timelapse_enabled=?, timelapse_frames_per_hour=?, timelapse_retention_days=?, timelapse_playback_fps=?, direct_archive_video_timeline_repair_mode=?, audio_codec=?, dvr_control_mode=?, watermark_enabled=?, watermark_intensity=?, blocked=COALESCE(?, blocked), dvr_stream_name=?, updated_at=?' . $resetObserved . ' WHERE id=?')
                                 ->execute([...$values, Util::now(), $id]);
                         } else {
                             $pdo->prepare('INSERT INTO cameras(name, source_url, server_id, server_selection, latitude, longitude, direction_deg, view_angle_deg, retention_days, archive_enabled, webrtc_fast_start, event_archive_retention_enabled, event_archive_max_bytes, event_archive_max_duration, event_archive_max_age, timelapse_enabled, timelapse_frames_per_hour, timelapse_retention_days, timelapse_playback_fps, direct_archive_video_timeline_repair_mode, audio_codec, dvr_control_mode, watermark_enabled, watermark_intensity, blocked, dvr_stream_name, created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
