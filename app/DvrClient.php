@@ -36,8 +36,9 @@ final class DvrClient
         self::cacheCameraListSettings($camera, $stream);
         foreach (self::CAMERA_SETTINGS as $field => $remote) {
             if (!array_key_exists($remote, $stream)) continue;
-            // These are local edits in read-only mode; DVR retention is observed separately.
-            if (($field === 'name' || $field === 'retention_days') && ($camera['dvr_control_mode'] ?? '') === 'read_only') continue;
+            // In read-only mode Portal controls access independently of the DVR's enabled flag.
+            if (($camera['dvr_control_mode'] ?? '') === 'read_only'
+                && in_array($field, ['name', 'retention_days', 'blocked'], true)) continue;
             $value = $stream[$remote];
             if ($field === 'blocked') $value = $value ? 0 : 1;
             elseif (is_bool($value)) $value = (int)$value;

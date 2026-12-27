@@ -450,6 +450,9 @@ try {
     expectSettings(count(writes()) === $beforeWrites + 1 && lastWrite()['body'] === $failedPatch, 'Failed mode change can retry with original baseline and new local identity');
 
     $pdo->exec("UPDATE cameras SET dvr_control_mode='managed' WHERE id=2");
+    fixture(function (&$s) { $s['servers']['two']['cam']['enabled'] = false; });
+    expectSettings(isset(settingsForm(2)['blocked']), 'Managed cameras still reflect a disabled DVR stream');
+    fixture(function (&$s) { $s['servers']['two']['cam']['enabled'] = true; });
     $beforeWrites = count(writes());
     expectSettings(!DvrClient::syncCamera(2)['ok'] && !DvrClient::syncCamera(2, ['source' => 'rtsp://example.invalid/blocked'])['ok']
         && count(writes()) === $beforeWrites, 'A full sync or source edit cannot replace an existing publisher');
@@ -474,6 +477,33 @@ try {
     [$status, $html] = saveSettings($duplicate);
     expectSettings($status === 200 && str_contains($html, 'Камера с таким названием уже есть'), 'Duplicate title produces a form validation message instead of HTTP 500');
     expectSettings($localRow()['name'] === $portalName && (int)$localRow()['watermark_intensity'] === 27 && count(writes()) === $beforeWrites, 'Rejected rename leaves the portal row and DVR unchanged');
+
+    // The local Portal block and the DVR's enabled flag can disagree in either direction.
+    $blocked = static fn() => (int)$pdo->query('SELECT blocked FROM cameras WHERE id=2')->fetchColumn();
+    fixture(function (&$s) { $s['servers']['two']['cam']['enabled'] = true; });
+    $olderTab = settingsForm(2);
+    $block = settingsForm(2);
+    $block['blocked'] = '1';
+    expectSettings(saveSettings($block)[0] === 200 && $blocked() === 1, 'An administrator can block a read-only camera');
+    $reopened = settingsForm(2);
+    expectSettings(isset($reopened['blocked']), 'An active DVR stream must not clear the Portal block when editing');
+    expectSettings(saveSettings($reopened)[0] === 200 && $blocked() === 1, 'Resaving an imported camera keeps it blocked');
+    $olderTab['watermark_intensity'] = '28';
+    saveSettings($olderTab);
+    expectSettings($blocked() === 1 && (int)$localRow()['watermark_intensity'] === 28, 'An older tab can edit other settings without granting access');
+    unset($olderTab['camera_edit_token']);
+    saveSettings($olderTab);
+    expectSettings($blocked() === 1, 'A form without an edit snapshot cannot unblock the camera');
+
+    fixture(function (&$s) { $s['servers']['two']['cam']['enabled'] = false; });
+    $blockedTab = settingsForm(2);
+    $unblock = settingsForm(2);
+    unset($unblock['blocked']);
+    expectSettings(saveSettings($unblock)[0] === 200 && $blocked() === 0, 'An explicit unblock changes local access');
+    expectSettings(!isset(settingsForm(2)['blocked']), 'A disabled DVR stream must not block a read-only camera');
+    saveSettings($blockedTab);
+    expectSettings($blocked() === 0 && count(writes()) === $beforeWrites, 'Another tab cannot restore the block and read-only saves never write to DVR');
+    fixture(function (&$s) { $s['servers']['two']['cam']['enabled'] = true; });
 
     $retention = static fn() => $pdo->query('SELECT retention_days FROM cameras WHERE id=2')->fetchColumn();
     $pdo->exec("UPDATE cameras SET retention_days='7d' WHERE id=2");
