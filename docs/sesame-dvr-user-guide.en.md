@@ -773,8 +773,8 @@ Sesame DVR offers two local disk modes.
 - `SingleVolume` - one archive root;
 - `MultiVolume` - multiple storage volumes.
 
-On builds with experimental S3 support, select the S3 volume explicitly in
-each stream’s archive settings. Automatic disk placement excludes S3.
+Select the S3 volume in each stream’s archive settings.
+Automatic disk placement excludes S3.
 Choose direct recording or buffer video on a local disk before upload.
 Back up local indexes and any encryption keys. The bucket alone is insufficient
 for recovery. Check uploads in **Monitoring → Storage → S3**.

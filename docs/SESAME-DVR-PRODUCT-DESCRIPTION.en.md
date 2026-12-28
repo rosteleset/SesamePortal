@@ -31,7 +31,7 @@ or archived video through a browser, API, or embedded player.
 - exposing OpenMetrics/Prometheus metrics for external monitoring and alerting;
 - collecting ONVIF motion events and correlating motion with the video archive;
 - retaining only archive intervals protected by events;
-- single-disk and multi-disk archives, plus experimental S3 recording.
+- recording to a single disk, multiple disks or S3.
 - DVR server redundancy with automatic backup recording and recovery of missing
   archive intervals;
 - centralized management of large camera deployments within license and server
@@ -153,7 +153,7 @@ on disk or the number of objects in a bucket when using local buffering.
 The target duration is 1–60 minutes per file. Each completed segment is
 available immediately. HLS and LL-HLS URLs stay the same.
 
-Experimental [S3 recording](user-manual/index.html#s3-archive) supports
+[S3 recording](user-manual/index.html#s3-archive) supports
 direct uploads and local buffering. A local buffer can absorb an outage
 until it fills up. Direct recording leaves no local video copy to recover
 a lost segment. Back up the local indexes and any encryption keys.
