@@ -11,6 +11,9 @@ SesameDVR. Он управляет DVR-серверами, пользовате�
 
 [Открыть руководство на английском языке](https://rosteleset.github.io/SesamePortal/user-manual/en/).
 
+Переключатель **RU / EN** рядом с оглавлением открывает тот же раздел на другом языке.
+Чтобы переключать язык без интернета, сохраните [index.html](docs/user-manual/index.html) и [index.en.html](docs/user-manual/index.en.html) в одной папке под этими именами.
+
 Если для камеры включён [водяной знак](docs/user-manual/index.html#export-watermark),
 при авторизации через Portal совместимый SesameDVR наносит логин пользователя
 на скачиваемые MP4 архива и таймлапса. Администратор может

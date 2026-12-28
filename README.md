@@ -8,6 +8,9 @@ and provides camera list, map and saved video wall pages backed by a SesameDVR a
 
 Read the [SesameDVR and SesamePortal User and Administrator Guide](https://rosteleset.github.io/SesamePortal/user-manual/en/) online or download the [English HTML file](docs/user-manual/index.en.html) for offline use. The guide includes illustrated setup instructions, a list of compatible cameras and video recorders, and the feature history.
 
+Use **RU / EN** next to **Contents** to switch languages in the same section.
+To switch offline, save [index.html](docs/user-manual/index.html) and [index.en.html](docs/user-manual/index.en.html) in the same folder and keep both filenames.
+
 When Portal authorizes an export from a camera with watermarking enabled,
 a compatible SesameDVR embeds the viewer's login in the downloaded archive
 or timelapse MP4. An administrator can [exempt an individual user](https://rosteleset.github.io/SesamePortal/user-manual/en/#watermark-exemption)
