@@ -34,16 +34,8 @@ GET /metrics
 | `metricsBasicUsername` | string | Username для Basic auth. Обязателен при `metricsAuthMode=basic`. |
 | `metricsBasicPassword` | string | Write-only password для Basic auth. |
 
-Raw secrets в `config.json` не сохраняются. При сохранении сервер пишет только:
-
-```json
-{
-  "metricsBearerTokenHash": "...",
-  "metricsBasicPasswordHash": "..."
-}
-```
-
-`GET /api/config` возвращает безопасные признаки:
+Сервер сохраняет только хеши токена и пароля. По ответу `GET /api/config`
+можно проверить, заданы ли эти значения.
 
 ```json
 {
@@ -329,7 +321,7 @@ tls_config:
 | Метрика | Тип | Labels | Описание |
 | --- | --- | --- | --- |
 | `ts_delay` | gauge | `server_id`, `name` | Задержка между текущим временем сервера и последним индексированным archive segment, секунды. |
-| `stream_bitrate` | gauge | `server_id`, `name` | Bitrate из runtime/ffprobe metadata, bit/s. Если metadata ещё нет, значение `0`. |
+| `stream_bitrate` | gauge | `server_id`, `name` | Битрейт по метаданным потока, бит/с. Если определить битрейт не удалось, значение равно `0`. |
 | `stream_bytes_in` | counter | `server_id`, `name` | Сколько bytes прочитал текущий ingest-процесс из input source. Counter сбрасывается при restart сервиса/процесса. |
 | `stream_input_retries` | counter | `server_id`, `name` | Количество запланированных ingest restart attempts с момента старта сервиса. |
 | `stream_online_clients` | gauge | `server_id`, `name` | Текущее количество HLS + WebRTC playback clients, которые видит Sesame DVR. |
@@ -513,12 +505,9 @@ curl -v "$DVR_URL/metrics"
 
 ### `stream_bitrate` равен `0`
 
-Bitrate берётся из runtime/ffprobe metadata. Значение может быть `0`, если:
-
-- поток ещё не запускался;
-- metadata ещё не собрана;
-- source не отдаёт bitrate;
-- ffprobe/libavformat не смогли определить bitrate.
+Значение может быть нулевым, пока поток не запущен или сервер ещё собирает
+метаданные. Если поток уже работает, источник может не передавать битрейт
+или серверу не удаётся определить его по метаданным.
 
 ### Counter сбрасывается
 

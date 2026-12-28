@@ -156,9 +156,10 @@ curl -fsS \
   спокойно чистить без риска потери восстановления;
 - `intervals` - разбивка usage по failover-интервалам.
 
-Если `cleanupState` ещё пустой, запустите cleanup-проход вручную. Он не
-обязан удалять данные: при отсутствии expired/acked/quota кандидатов он просто
-пересчитает summary.
+Если `cleanupState` ещё пустой, можно запустить очистку вручную. Учтите, что
+команда обновляет сводку и может удалить записи по правилам срока хранения,
+подтверждения переноса и квоты. Для проверки без удаления используйте
+`recording_status.json` из следующего примера.
 
 ```bash
 curl -fsS -X POST \
@@ -208,13 +209,15 @@ curl -fsS -X POST \
   split-brain или pre-roll на границе. Такие Backup-сегменты не импортируются:
   локальный Master segment имеет приоритет.
 
-После успешного repair Master сам отправляет `repair-ack`, если включён
-`failover.repair.deleteOnBackup=true`. Для автоматического ack `peerUrl` в
-Master-конфиге должен содержать token, который проходит failover write-auth на
-Backup, например management token Backup-ноды:
+После успешного восстановления Master отправляет подтверждение `repair-ack`,
+если включено `failover.repair.deleteOnBackup=true`. В `peerUrl` на Master
+нужен токен с правом записи для failover на Backup. Пример фрагмента
+настроек с условным значением токена приведён ниже.
 
 ```json
-"peerUrl": "https://backup.example/api/failover/streams/cam1-backup?token=<BACKUP_MANAGEMENT_TOKEN>"
+{
+  "peerUrl": "https://backup.example/api/failover/streams/cam1-backup?token=<BACKUP_MANAGEMENT_TOKEN>"
+}
 ```
 
 Если token не задан или не подходит, repair всё равно может скачать и
@@ -232,12 +235,12 @@ curl -fsS -X POST \
   | jq
 ```
 
-После grace period cleanup на Backup сможет удалить acknowledged segments.
-Acknowledged segments удаляются даже если они попадают в текущий hot-buffer
-tail, потому что Master уже подтвердил наличие этих данных. Обычная очистка
-hot-buffer выполняется фоновым cleanup worker примерно раз в 30 секунд, поэтому
-`hotBuffer.durationSec` - мягкий предел, а не точный wall-clock cutoff.
-Для немедленной проверки можно вручную запустить cleanup:
+По истечении `deleteGraceSec` Backup может удалить подтверждённые сегменты,
+даже если они ещё входят в горячий буфер. Обычная очистка буфера выполняется
+примерно раз в 30 секунд. Поэтому фактическая длительность записи в нём
+может немного превышать `hotBuffer.durationSec`.
+
+Перед ручным запуском очистки убедитесь, что нужные записи доступны на Master.
 
 ```bash
 curl -fsS -X POST \
@@ -258,6 +261,6 @@ curl -fsS -X POST \
   `recoveryThreshold`, `recoveryMinStableSec` или `failoverStopDelaySec`.
 - Repair ничего не импортирует: проверьте, что Backup действительно содержит
   ranges за gap, а локальный Master не имеет перекрывающихся segment intervals.
-- `splitBrainSuspected=true`: это не ошибка импорта. Это означает, что Backup
-  прислал segment, который пересекается с локальным Master segment. Он
-  пропускается, чтобы не сломать playback дублями и немонотонными DTS/PTS.
+- `splitBrainSuspected=true` означает, что запись на Backup пересекается по
+  времени с записью на Master. При восстановлении DVR пропускает такой сегмент
+  и сохраняет запись с Master.

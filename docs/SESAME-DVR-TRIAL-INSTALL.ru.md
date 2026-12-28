@@ -92,9 +92,7 @@ Nginx отдельно готовить не нужно: инсталлятор 
 - устанавливает SesameDVR как `systemd` service;
 - активирует trial-лицензию через license server;
 - создаёт default DVR root `/var/dvr`;
-- настраивает nginx для публичного доступа;
-- проксирует приложение на внутренний service;
-- отдаёт DVR-сегменты через nginx напрямую с диска;
+- настраивает доступ к веб-интерфейсу, API и архиву через nginx;
 - при `--publish-acme` выпускает Let's Encrypt сертификат;
 - устанавливает service tools: `sesame-dvr-update`, `sesame-dvr-repair`,
   `sesame-dvr-license`, `sesame-dvr-storage`,
