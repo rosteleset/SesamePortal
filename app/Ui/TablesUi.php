@@ -49,7 +49,7 @@ trait TablesUi
         foreach ($rows as $row) {
             echo '<tr>';
             foreach ($columns as $column) {
-                self::tableCell($column, $row[$column] ?? '');
+                self::tableCell($column, $column === 'static_token_hash' ? TokenService::hasStaticToken($row) : ($row[$column] ?? ''));
             }
             echo '<td><div class="row-actions row-actions-icons">';
             self::iconActionLink(self::tableActionUrl($base, ['edit' => (int)$row['id']], $pager), self::t('action.edit', 'Изменить'), 'edit');
@@ -65,7 +65,7 @@ trait TablesUi
                 self::smallPost($actionUrl, ['action' => 'delete', 'id' => $row['id']], self::t('action.delete', 'Удалить'), 'danger', '', 'trash');
             }
             if ($base === '/admin/users') {
-                $hasStaticToken = trim((string)($row['static_token_hash'] ?? '')) !== '';
+                $hasStaticToken = TokenService::hasStaticToken($row);
                 self::smallPost(
                     $actionUrl,
                     ['action' => 'issue_static', 'id' => $row['id']],
@@ -108,7 +108,7 @@ trait TablesUi
         }
 
         if ($column === 'static_token_hash') {
-            $hasToken = trim((string)$value) !== '';
+            $hasToken = (bool)$value;
             $label = $hasToken
                 ? self::t('token.staticPresent', 'есть')
                 : self::t('token.staticMissing', 'нет');

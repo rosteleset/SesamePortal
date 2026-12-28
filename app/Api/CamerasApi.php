@@ -11,6 +11,10 @@ trait CamerasApi
         $user = self::apiRequireUser();
         $method = self::apiMethod();
         $identifier = isset($parts[1]) ? trim((string)$parts[1]) : '';
+        if ($method === 'GET' && count($parts) === 3 && $parts[2] === 'playback') {
+            self::apiCameraPlayback($identifier, $user);
+            return;
+        }
         $camera = $identifier !== '' ? self::apiCameraByIdentifier($identifier) : null;
         $id = $camera ? (int)$camera['id'] : 0;
         $admin = ($user['role'] ?? '') === 'admin';
@@ -74,6 +78,46 @@ trait CamerasApi
             return;
         }
         self::apiError(404, 'not_found', 'Unknown cameras endpoint');
+    }
+
+    private static function apiCameraPlayback(string $identifier, array $user): void
+    {
+        $id = filter_var($identifier, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        $camera = $id !== false ? self::apiCameraById($id) : null;
+        if (!$camera || !Repo::cameraAllowedForUser($user, $id)) {
+            self::apiError(404, 'not_found', 'Camera not found');
+            return;
+        }
+
+        $base = parse_url((string)$camera['server_url']);
+        if (empty($base['host']) || !in_array(strtolower($base['scheme'] ?? ''), ['http', 'https'], true)
+            || isset($base['user']) || isset($base['query']) || isset($base['fragment'])
+            || $camera['server_blocked'] || trim((string)$camera['dvr_stream_name']) === '') {
+            self::apiError(409, 'playback_unavailable', 'The camera has no active DVR playback URL');
+            return;
+        }
+
+        $token = self::apiStaticToken();
+        if ($token !== null && (int)$user['max_sessions'] > 0) {
+            self::apiError(403, 'session_required', 'A browser session is required for playback');
+        }
+        $token ??= $user['playback_token'];
+        $stream = self::streamBaseUrl($camera);
+        $query = '?' . http_build_query(['token' => $token]);
+        self::apiJson([
+            'cameraId' => (int)$camera['id'],
+            'serverId' => (int)$camera['server_id'],
+            'dvrStreamName' => $camera['dvr_stream_name'],
+            'urls' => [
+                'embed' => self::embedUrl($camera, $token, dvr: !self::userArchiveHidden($user)),
+                'hls' => $stream . '/index.m3u8' . $query,
+                'hlsFmp4' => $stream . '/index.fmp4.m3u8' . $query,
+                'hlsMpegTs' => $stream . '/index.ts.m3u8' . $query,
+                'llHls' => $stream . '/llhls.m3u8' . $query,
+                'whep' => $stream . '/whep' . $query,
+                'previewMp4' => self::externalPreviewUrl($camera, $token),
+            ],
+        ]);
     }
 
     private static function apiCameraListFilter(): string
@@ -267,7 +311,7 @@ trait CamerasApi
 
     private static function apiCameraById(int $id): ?array
     {
-        $stmt = DB::pdo()->prepare('SELECT c.*, s.name AS server_name, s.base_url AS server_url, s.last_metrics_json AS server_metrics_json FROM cameras c LEFT JOIN dvr_servers s ON s.id = c.server_id WHERE c.id = ?');
+        $stmt = DB::pdo()->prepare('SELECT c.*, s.name AS server_name, s.base_url AS server_url, s.blocked AS server_blocked, s.last_metrics_json AS server_metrics_json FROM cameras c LEFT JOIN dvr_servers s ON s.id = c.server_id WHERE c.id = ?');
         $stmt->execute([$id]);
         return $stmt->fetch() ?: null;
     }

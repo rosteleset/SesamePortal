@@ -7,6 +7,7 @@ require dirname(__DIR__) . '/app/Portal.php';
 use SesamePortal\App;
 use SesamePortal\Config;
 use SesamePortal\DB;
+use SesamePortal\TokenService;
 use SesamePortal\Util;
 
 // All fixtures stay in memory; never open a configured portal database.
@@ -18,6 +19,7 @@ $pdo->exec('PRAGMA foreign_keys = ON');
 (new ReflectionProperty(DB::class, 'driver'))->setValue(null, 'sqlite');
 (new ReflectionProperty(Config::class, 'config'))->setValue(null, [
     'timezone' => 'UTC',
+    'app_secret' => 'static-token-test-installation-secret',
     'hidden_archive_player_overlays' => [[
         'type' => 'imageLink',
         'imageUrl' => 'https://example.invalid/logo.png',
@@ -82,9 +84,16 @@ for ($i = 1; $i <= 2; $i++) {
     $pdo->prepare('INSERT INTO camera_groups VALUES(?, ?)')->execute([$i, $i]);
 }
 
+// Simulate upgrading a database with existing users, then repeat the migration.
+$pdo->exec('ALTER TABLE users DROP COLUMN ptz_allowed');
 $pdo->exec('ALTER TABLE users DROP COLUMN skip_mp4_watermark');
+$pdo->exec('DROP INDEX idx_users_static_token_hmac');
+$pdo->exec('ALTER TABLE users DROP COLUMN static_token_hmac');
 DB::migrate();
+check((int)$pdo->query('SELECT SUM(ptz_allowed) FROM users')->fetchColumn() === 0, 'Existing users default to PTZ off');
 check((int)$pdo->query('SELECT COUNT(*) FROM users WHERE skip_mp4_watermark = 0')->fetchColumn() === 2, 'Migration grants no MP4 exemptions');
+check((int)$pdo->query('SELECT COUNT(*) FROM users WHERE static_token_hash IS NOT NULL AND static_token_hmac IS NULL')->fetchColumn() === 2, 'Schema upgrade leaves existing tokens usable until presented');
+check((int)$pdo->query("SELECT \"unique\" FROM pragma_index_list('users') WHERE name='idx_users_static_token_hmac'")->fetchColumn() === 1, 'Static token digest has a unique index');
 
 $export = ['operation' => 'archive_mp4_export', 'name' => 'cam-1', 'proto' => 'hls', 'dvr' => 'true', 'token' => 'sp_viewer'];
 check(authRequest($export) === [200, "ok\n"], 'Unmarked export keeps remux');
@@ -113,10 +122,6 @@ $pdo->exec('DELETE FROM portal_sessions WHERE user_id = 2');
 check(authRequest(['token' => $session] + $export)[0] === 403, 'A revoked session cannot start a download');
 $pdo->exec('UPDATE users SET max_sessions = 0 WHERE id = 2');
 
-// Simulate upgrading a database with existing users, then repeat the migration.
-$pdo->exec('ALTER TABLE users DROP COLUMN ptz_allowed');
-DB::migrate();
-check((int)$pdo->query('SELECT SUM(ptz_allowed) FROM users')->fetchColumn() === 0, 'Existing users default to PTZ off');
 foreach (['daily-admin', 'sp_admin'] as $token) {
     allowedPtz(['token' => $token], '1');
 }
@@ -185,7 +190,26 @@ $pdo->exec("UPDATE users SET daily_token = 'rotated-viewer', previous_daily_toke
 deniedPtz(['token' => 'daily-viewer']);
 allowedPtz(['token' => 'rotated-viewer'], '2');
 allowedPtz(['token' => 'sp_viewer'], '2');
-$pdo->exec('UPDATE users SET static_token_hash = NULL WHERE id = 2');
+check((int)$pdo->query('SELECT COUNT(*) FROM users WHERE length(static_token_hmac) = 64 AND static_token_hash IS NULL')->fetchColumn() === 2, 'First use upgrades both legacy tokens');
+$oldDigest = $pdo->query('SELECT static_token_hmac FROM users WHERE id = 2')->fetchColumn();
+$key = hash_hkdf('sha256', 'static-token-test-installation-secret', 32, 'SesamePortal/static-token/v1');
+check(hash_equals(hash_hmac('sha256', 'sp_viewer', $key), $oldDigest), 'Migration uses the installation-specific HMAC');
+check((int)TokenService::userByStaticToken('sp_viewer')['id'] === 2, 'Existing link still identifies its owner');
+check($pdo->query('SELECT static_token_hmac FROM users WHERE id = 2')->fetchColumn() === $oldDigest, 'Repeated use preserves the migrated digest');
+$replacement = TokenService::issueStaticToken(2);
+deniedPtz(['token' => 'sp_viewer']);
+allowedPtz(['token' => $replacement], '2');
+check((int)$pdo->query('SELECT COUNT(*) FROM users WHERE id = 2 AND length(static_token_hmac) = 64 AND static_token_hash IS NULL')->fetchColumn() === 1, 'New issuance stores HMAC only');
+TokenService::revokeStaticToken(2);
+deniedPtz(['token' => $replacement]);
+check(!TokenService::hasStaticToken($pdo->query('SELECT * FROM users WHERE id = 2')->fetch()), 'Revocation clears both formats');
+$pdo->prepare('UPDATE users SET static_token_hash = ? WHERE id = 2')->execute([password_hash('sp_race', PASSWORD_BCRYPT, ['cost' => 4])]);
+$pdo->exec('CREATE TEMP TRIGGER revoke_on_upgrade BEFORE UPDATE OF static_token_hmac ON users WHEN NEW.id = 2 BEGIN
+    UPDATE users SET static_token_hash = NULL WHERE id = 2;
+    SELECT RAISE(IGNORE);
+END');
+deniedPtz(['token' => 'sp_race']);
+$pdo->exec('DROP TRIGGER revoke_on_upgrade');
 deniedPtz(['token' => 'sp_viewer']);
 $pdo->exec('UPDATE users SET blocked = 1');
 deniedPtz(['token' => 'rotated-viewer']);

@@ -34,6 +34,11 @@ X-Api-Token: <static-token>
 Для запросов из браузера можно использовать session cookie `sesame_portal`.
 Для внешних интеграций рекомендуется static token пользователя.
 
+После обновления ранее выданные ссылки продолжают работать. Первый запрос
+со старым статическим токеном может занять больше времени. При переносе или
+восстановлении базы сохраните исходное значение `app_secret` из конфигурации
+Portal. Оно необходимо для проверки токенов.
+
 Daily playback tokens намеренно не принимаются JSON API. Они остаются только
 для playback/auth-backend сценариев SesameDVR.
 
@@ -500,6 +505,7 @@ Payload:
 | `GET` | `/cameras` | Список камер. Для user только доступные камеры. |
 | `POST` | `/cameras` | Создать камеру и, по умолчанию, синхронизировать stream на DVR. |
 | `GET` | `/cameras/{id-or-name}` | Детали камеры с `groupIds`. |
+| `GET` | `/cameras/{id}/playback` | Ссылки на плеер, прямой эфир и превью доступной пользователю камеры. |
 | `PATCH`/`PUT` | `/cameras/{id-or-name}` | Обновить камеру. |
 | `DELETE` | `/cameras/{id-or-name}` | Удалить камеру из Portal. |
 | `POST` | `/cameras/{id-or-name}/sync` | Повторно синхронизировать камеру с DVR. |
@@ -625,6 +631,51 @@ SesameDVR при `sync=true`:
 Для потока `read_only` проверяйте его отдельно от `enabled` в DVR.
 Например, DVR может продолжать запись при закрытом доступе через Portal.
 [Как проверить доступ под учётной записью оператора](user-manual/index.html#portal-sessions).
+
+### GET /api/portal/v1/cameras/{id}/playback
+
+Передайте числовой ID камеры в портале и статический токен пользователя. Портал
+подставит публичный адрес привязанного DVR и техническое имя потока.
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" \
+  https://portal.example.com/api/portal/v1/cameras/133/playback
+```
+
+Пример ответа для камеры с техническим именем `43959`. В примере токен сокращён.
+
+```json
+{
+  "cameraId": 133,
+  "serverId": 1,
+  "dvrStreamName": "43959",
+  "urls": {
+    "embed": "https://dvr.example.com/43959/embed.html?dvr=true&token=sp_...",
+    "hls": "https://dvr.example.com/43959/index.m3u8?token=sp_...",
+    "hlsFmp4": "https://dvr.example.com/43959/index.fmp4.m3u8?token=sp_...",
+    "hlsMpegTs": "https://dvr.example.com/43959/index.ts.m3u8?token=sp_...",
+    "llHls": "https://dvr.example.com/43959/llhls.m3u8?token=sp_...",
+    "whep": "https://dvr.example.com/43959/whep?token=sp_...",
+    "previewMp4": "https://dvr.example.com/43959/preview.mp4?token=sp_..."
+  }
+}
+```
+
+`embed` подходит для `iframe.src`, а `hls`, `hlsFmp4`, `hlsMpegTs` и
+`llHls` — для HLS-плеера. Для WebRTC клиент отправляет SDP offer на `whep`
+методом `POST` с `Content-Type: application/sdp`. Доступность конкретного
+формата зависит от конфигурации DVR и потока.
+
+Ссылки содержат переданный токен, поэтому получатель ссылки получает его права.
+При входе через сессионную cookie ссылки содержат непрозрачный токен именно
+этого входа. Это bearer: сама привязка не защищает от копирования ссылки из
+активной сессии в другой браузер в разрешённой сети.
+Если пользователю скрыт архив, у ссылки плеера будет `dvr=false`.
+Ответ использует `Cache-Control: no-store`.
+
+Запрос без действительной авторизации получает `401`, неизвестный ID или
+недоступная пользователю камера — `404`. Если у камеры отсутствует адрес
+воспроизведения или её DVR заблокирован, портал возвращает `409 playback_unavailable`.
 
 ### /api/portal/v1/favorites
 

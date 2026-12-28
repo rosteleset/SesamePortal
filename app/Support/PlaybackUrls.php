@@ -6,6 +6,11 @@ namespace SesamePortal;
 
 trait PlaybackUrls
 {
+    private static function streamBaseUrl(array $camera): string
+    {
+        return rtrim($camera['server_url'], '/') . '/' . rawurlencode($camera['dvr_stream_name']);
+    }
+
     private static function embedUrl(
         array $camera,
         string $token,
@@ -37,7 +42,7 @@ trait PlaybackUrls
             $query['settings_label'] = $settingsLabel !== '' ? $settingsLabel : self::t('settings.title', 'Настройки');
         }
 
-        return rtrim($camera['server_url'], '/') . '/' . rawurlencode($camera['dvr_stream_name']) . '/embed.html?' . http_build_query(array_replace($query, $extraQuery));
+        return self::streamBaseUrl($camera) . '/embed.html?' . http_build_query(array_replace($query, $extraQuery));
     }
 
     private static function playerUrl(array $camera): string
@@ -122,6 +127,6 @@ trait PlaybackUrls
             $query['_'] = $cacheBust;
         }
 
-        return rtrim((string)$camera['server_url'], '/') . '/' . rawurlencode((string)$camera['dvr_stream_name']) . '/preview.mp4?' . http_build_query($query);
+        return self::streamBaseUrl($camera) . '/preview.mp4?' . http_build_query($query);
     }
 }

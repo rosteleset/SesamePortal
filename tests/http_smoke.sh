@@ -252,6 +252,30 @@ status="$(
 )"
 test "$status" = "303"
 
+playback_api="http://127.0.0.1:$PORT/api/portal/v1/cameras"
+viewer_header="Authorization: Bearer sp_smoke_user_token"
+curl -fsS -D "$STATE_DIR/playback.headers" -H "$viewer_header" "$playback_api/1/playback" |
+  php -r '
+    $r = json_decode(stream_get_contents(STDIN), true, 512, JSON_THROW_ON_ERROR);
+    if ($r["cameraId"] !== 1 || $r["serverId"] !== 1 || $r["dvrStreamName"] !== "smoke-cam") exit(1);
+    $paths = ["embed" => "embed.html", "hls" => "index.m3u8", "hlsFmp4" => "index.fmp4.m3u8",
+        "hlsMpegTs" => "index.ts.m3u8", "llHls" => "llhls.m3u8", "whep" => "whep", "previewMp4" => "preview.mp4"];
+    foreach ($paths as $key => $path) {
+        $url = parse_url($r["urls"][$key]);
+        parse_str($url["query"], $query);
+        if ($url["scheme"] !== "https" || $url["host"] !== "dvr.example.invalid" || $url["path"] !== "/smoke-cam/" . $path
+            || $query["token"] !== "sp_smoke_user_token") exit(1);
+        if ($key === "embed" && ($query["dvr"] !== "false" || $query["screenshot"] !== "false")) exit(1);
+    }'
+grep -iq '^Cache-Control: no-store' "$STATE_DIR/playback.headers"
+test "$(curl -sS -o /dev/null -w '%{http_code}' "$playback_api/1/playback")" = 401
+test "$(curl -sS -o /dev/null -w '%{http_code}' -H "$viewer_header" "$playback_api/3/playback")" = 404
+test "$(curl -sS -o /dev/null -w '%{http_code}' -H "$viewer_header" "$playback_api/smoke-cam/playback")" = 404
+curl -fsS -b "$COOKIE_JAR" "$playback_api/1/playback" | php -r '
+    $r = json_decode(stream_get_contents(STDIN), true, 512, JSON_THROW_ON_ERROR);
+    parse_str(parse_url($r["urls"]["embed"], PHP_URL_QUERY), $q);
+    exit($q["dvr"] === "true" && preg_match("/^ps1_[0-9a-f]{64}$/D", $q["token"]) ? 0 : 1);'
+
 CURRENT_SHA="$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || printf 'abcdef1234567890abcdef1234567890abcdef12')"
 cat > "$STATE_DIR/portal-update-status.json" <<JSON
 {
@@ -1596,7 +1620,8 @@ test "$(curl -s -o /dev/null -w '%{http_code}' -b "$COOKIE_JAR" -X PATCH -H 'Con
 curl -fsS -b "$COOKIE_JAR" -X PATCH -H 'Content-Type: application/json' -d '{"adminComment":"keep IP ranges"}' "$user_url" >/dev/null
 test "$(curl -s -o /dev/null -w '%{http_code}' "$playback_url&ip=192.0.2.10")" = 200
 test "$(curl -s -o /dev/null -w '%{http_code}' "$playback_url&ip=198.51.100.10")" = 403
-test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer sp_smoke_user_token" -H 'X-Forwarded-For: 192.0.2.10' "http://127.0.0.1:$PORT/api/portal/v1/me")" = 403
+test "$(curl -s -o /dev/null -w '%{http_code}' -H "$viewer_header" -H 'X-Forwarded-For: 192.0.2.10' "http://127.0.0.1:$PORT/api/portal/v1/me")" = 403
+test "$(curl -s -o /dev/null -w '%{http_code}' -H "$viewer_header" -H 'X-Forwarded-For: 192.0.2.10' "$playback_api/1/playback")" = 403
 test "$(curl -s -o /dev/null -w '%{http_code}' -b "$COOKIE_JAR" -X PATCH -H 'Content-Type: application/json' -d '{"maxSessions":-1}' "$user_url")" = 422
 curl -fsS -b "$COOKIE_JAR" -X PATCH -H 'Content-Type: application/json' -d '{"maxSessions":2}' "$user_url" | grep -q '"maxSessions": 2'
 test "$(curl -s -o /dev/null -w '%{http_code}' "$playback_url&ip=192.0.2.10")" = 403
