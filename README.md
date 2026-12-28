@@ -6,7 +6,7 @@ SesamePortal is a local PHP surveillance portal for SesameDVR installations. It
 manages DVR servers, users, groups, cameras, per-user playback tokens, favorites,
 and provides camera list, map and saved video wall pages backed by a SesameDVR auth backend.
 
-Read the [SesameDVR and SesamePortal User and Administrator Guide](https://rosteleset.github.io/SesamePortal/user-manual/en/) online or download the [English HTML file](docs/user-manual/index.en.html) for offline use. The guide includes illustrated setup instructions, camera compatibility and feature history.
+Read the [SesameDVR and SesamePortal User and Administrator Guide](https://rosteleset.github.io/SesamePortal/user-manual/en/) online or download the [English HTML file](docs/user-manual/index.en.html) for offline use. The guide includes illustrated setup instructions, a list of compatible cameras and video recorders, and the feature history.
 
 When Portal authorizes an export from a camera with watermarking enabled,
 a compatible SesameDVR embeds the viewer's login in the downloaded archive

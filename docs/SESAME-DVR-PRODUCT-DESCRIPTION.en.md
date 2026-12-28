@@ -83,7 +83,7 @@ Dahua cameras and recorders with Auto Register connect to the DVR by Device ID.
 The NetSDK gateway on Linux x86-64 requires the `vendor-agent` feature and
 supports the main stream of a camera or a [selected recorder channel](sesame-dvr-api.ru.md#dahua-auto-register).
 
-For cameras with embedded agents, see the [list of compatible models](https://rosteleset.github.io/SesamePortal/user-manual/en/#cameras).
+See the [list of compatible cameras and video recorders](https://rosteleset.github.io/SesamePortal/user-manual/en/#cameras).
 
 ### Live Viewing
 

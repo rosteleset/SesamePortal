@@ -588,15 +588,16 @@ archive intervals to make motion easier to locate.
 
 ## Agents
 
-For Dahua Auto Register, configure the NetSDK gateway on Linux x86-64 with
-a `vendor-agent` license. Add the Device ID and camera credentials, then set the
-registration host and port on the camera. Once connected, create a stream.
-Channel 1 is the default. For supported multichannel recorders, select the
-[channel number](sesame-dvr-api.ru.md#dahua-auto-register) and create a
-separate stream for each input.
+Find the device in the [list of compatible cameras and video recorders](https://rosteleset.github.io/SesamePortal/user-manual/en/#cameras).
+In Agents, select the [connection type](https://rosteleset.github.io/SesamePortal/user-manual/en/#agent-families) your device supports.
+If you need firmware with an agent, ask your supplier to confirm support for your hardware revision.
 
-For firmware with a built-in agent, check the [list of compatible cameras](https://rosteleset.github.io/SesamePortal/user-manual/en/#cameras)
-and confirm support for your hardware revision with the supplier.
+For Dahua cameras and recorders with Auto Register, configure the NetSDK gateway on Linux x86-64
+with the `vendor-agent` option. Enter the Device ID and credentials, then set the registration
+host and port on the camera or recorder. Once connected, create a stream.
+Channel 1 is the default. For multichannel recorders, select the
+[channel number](sesame-dvr-api.ru.md#dahua-auto-register) and create a
+separate stream for each input you need. The device uses its original firmware.
 
 ### Connecting SesameAgent
 

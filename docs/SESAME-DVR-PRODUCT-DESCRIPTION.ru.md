@@ -84,7 +84,7 @@ embed-плеер. SRT работает через общий UDP-порт с м�
 Через шлюз NetSDK на Linux x86-64 с опцией `vendor-agent` можно получать
 основной поток камеры или [выбранного канала регистратора](sesame-dvr-api.ru.md#dahua-auto-register).
 
-Для камер с прошивками и агентами см. [список совместимых моделей](user-manual/camera-compatibility.ru.md).
+См. [список совместимых камер и видеорегистраторов](user-manual/camera-compatibility.ru.md).
 
 ### Live-просмотр
 
