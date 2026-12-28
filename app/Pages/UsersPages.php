@@ -27,6 +27,7 @@ trait UsersPages
                 $role = Util::post('role') === 'admin' ? 'admin' : 'user';
                 $blocked = Util::checkbox('blocked');
                 $hideArchive = Util::checkbox('hide_archive');
+                $skipMp4Watermark = Util::checkbox('skip_mp4_watermark');
                 $ptzAllowed = Util::checkbox('ptz_allowed');
                 $adminComment = trim((string)Util::post('admin_comment'));
                 $beforeUser = $id > 0 ? self::rowById('users', $id) : null;
@@ -62,15 +63,15 @@ trait UsersPages
                         }
                         if ($id > 0) {
                             if ($password !== '') {
-                                $pdo->prepare('UPDATE users SET login=?, password_hash=?, role=?, blocked=?, hide_archive=?, ptz_allowed=?, playback_ip_ranges=?, max_sessions=?, admin_comment=? WHERE id=?')
-                                    ->execute([$login, password_hash($password, PASSWORD_DEFAULT), $role, $blocked, $hideArchive, $ptzAllowed, $ipRanges, $maxSessions, $adminComment, $id]);
+                                $pdo->prepare('UPDATE users SET login=?, password_hash=?, role=?, blocked=?, hide_archive=?, skip_mp4_watermark=?, ptz_allowed=?, playback_ip_ranges=?, max_sessions=?, admin_comment=? WHERE id=?')
+                                    ->execute([$login, password_hash($password, PASSWORD_DEFAULT), $role, $blocked, $hideArchive, $skipMp4Watermark, $ptzAllowed, $ipRanges, $maxSessions, $adminComment, $id]);
                             } else {
-                                $pdo->prepare('UPDATE users SET login=?, role=?, blocked=?, hide_archive=?, ptz_allowed=?, playback_ip_ranges=?, max_sessions=?, admin_comment=? WHERE id=?')
-                                    ->execute([$login, $role, $blocked, $hideArchive, $ptzAllowed, $ipRanges, $maxSessions, $adminComment, $id]);
+                                $pdo->prepare('UPDATE users SET login=?, role=?, blocked=?, hide_archive=?, skip_mp4_watermark=?, ptz_allowed=?, playback_ip_ranges=?, max_sessions=?, admin_comment=? WHERE id=?')
+                                    ->execute([$login, $role, $blocked, $hideArchive, $skipMp4Watermark, $ptzAllowed, $ipRanges, $maxSessions, $adminComment, $id]);
                             }
                         } else {
-                            $pdo->prepare('INSERT INTO users(login, password_hash, role, blocked, hide_archive, ptz_allowed, playback_ip_ranges, max_sessions, admin_comment, daily_token, daily_token_date, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-                                ->execute([$login, password_hash($password, PASSWORD_DEFAULT), $role, $blocked, $hideArchive, $ptzAllowed, $ipRanges, $maxSessions, $adminComment, Util::randomToken(), TokenService::today(), Util::now()]);
+                            $pdo->prepare('INSERT INTO users(login, password_hash, role, blocked, hide_archive, skip_mp4_watermark, ptz_allowed, playback_ip_ranges, max_sessions, admin_comment, daily_token, daily_token_date, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+                                ->execute([$login, password_hash($password, PASSWORD_DEFAULT), $role, $blocked, $hideArchive, $skipMp4Watermark, $ptzAllowed, $ipRanges, $maxSessions, $adminComment, Util::randomToken(), TokenService::today(), Util::now()]);
                             $id = DB::lastInsertId('users');
                         }
                         if ($editCall) {
@@ -80,7 +81,7 @@ trait UsersPages
                             Auth::revokeRememberedLogins($id);
                         }
                         self::replaceLinks('user_groups', 'user_id', $id, 'group_id', $groupIds);
-                        $afterUser = self::rowById('users', $id) ?: ['login' => $login, 'role' => $role, 'blocked' => $blocked, 'hide_archive' => $hideArchive, 'ptz_allowed' => $ptzAllowed];
+                        $afterUser = self::rowById('users', $id) ?: ['login' => $login, 'role' => $role, 'blocked' => $blocked, 'hide_archive' => $hideArchive, 'skip_mp4_watermark' => $skipMp4Watermark, 'ptz_allowed' => $ptzAllowed];
                         $afterGroupIds = self::linkedIds('user_groups', 'user_id', $id, 'group_id');
                         self::logUserSaveAudit($actor, $id, $beforeUser, $afterUser, $beforeGroupIds, $afterGroupIds);
                         $pdo->commit();
@@ -134,6 +135,7 @@ trait UsersPages
             echo '<label>' . self::t('users.adminComment', 'Комментарий администратора') . '<textarea name="admin_comment" rows="3">' . Util::h($edit['admin_comment'] ?? '') . '</textarea></label>';
             echo '<label class="check"><input type="checkbox" name="blocked" ' . (!empty($edit['blocked']) ? 'checked' : '') . '> ' . self::t('users.blocked', 'Заблокирован') . '</label>';
             echo '<label class="check"><input type="checkbox" name="hide_archive" ' . (!empty($edit['hide_archive']) ? 'checked' : '') . '> ' . self::t('users.hideArchive', 'Скрывать архив') . '</label>';
+            echo '<label class="check"><input type="checkbox" name="skip_mp4_watermark" ' . (!empty($edit['skip_mp4_watermark']) ? 'checked' : '') . '> ' . self::t('users.skipMp4Watermark', 'Не встраивать водяной знак при скачивании MP4') . '</label>';
             echo '<label class="check"><input type="checkbox" name="ptz_allowed" ' . (!empty($edit['ptz_allowed']) ? 'checked' : '') . '> ' . self::t('users.ptzAllowed', 'Разрешить PTZ') . '</label>';
             self::groupCheckboxTree(self::t('groups.title', 'Группы'), 'group_ids[]', $groups, $linkedGroups, 'group_ids_json');
             echo '<label>' . self::t('users.playbackIpRanges', 'Разрешённые IP для просмотра (IP или CIDR)') . '<textarea name="playback_ip_ranges" rows="2" maxlength="8192">' . Util::h($edit['playback_ip_ranges'] ?? '') . '</textarea></label>';

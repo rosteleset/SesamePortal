@@ -40,6 +40,8 @@ const {once} = require('node:events');
     await page.locator('button[type="submit"],button.primary').first().click();
     await page.waitForURL(base + '/');
     await page.goto(base + '/admin/users');
+    const skipWatermark = page.getByLabel('Не встраивать водяной знак при скачивании MP4', {exact:true});
+    assert.equal(await skipWatermark.isChecked(), false);
     assert.equal(await page.getByLabel('Разрешить PTZ', {exact:true}).isChecked(), false);
     assert.equal(await page.getByRole('columnheader', {name:'PTZ', exact:true}).count(), 0);
     assert.equal(await page.locator('.table-users th').count(), 8, 'User table omits the PTZ column');
@@ -50,18 +52,29 @@ const {once} = require('node:events');
     const users = await (await context.request.get(base + '/api/portal/v1/users')).json();
     const user = users.users.find(u => u.login === 'ptz-viewer');
     assert.equal(user.ptzAllowed, false);
+    assert.equal(user.skipMp4Watermark, false);
     const endpoint = base + '/api/portal/v1/users/' + user.id;
     await context.request.patch(endpoint, {data:{groupIds:[1]}});
     const {token} = await (await context.request.post(endpoint + '/static-token')).json();
+    const exportPolicy = async () => {
+      const response = await context.request.get(base + '/api/sesamedvr/auth',
+        {params:{name:'demo-1', proto:'hls', dvr:'true', operation:'archive_mp4_export', token}});
+      assert.equal(response.status(), 200);
+      return (await response.text()).trim();
+    };
+    assert.equal(JSON.parse(await exportPolicy()).export_watermark.login, user.login);
     const permission = async () => (await (await context.request.get(base + '/api/sesamedvr/auth',
       {params:{name:'demo-1',proto:'ptz',token}})).json()).ptz_allowed;
     assert.equal(await permission(), false);
     await page.goto(base + '/admin/users?edit=' + user.id);
+    await skipWatermark.check();
     await page.getByLabel('Разрешить PTZ', {exact:true}).check();
     await page.locator('[data-submit-button]').click();
     await page.getByText('Пользователь сохранён', {exact:true}).waitFor();
     assert.equal(await permission(), true);
     await page.reload();
+    assert.equal(await skipWatermark.isChecked(), true);
+    assert.equal(await exportPolicy(), 'ok');
     assert.equal(await page.getByLabel('Разрешить PTZ', {exact:true}).isChecked(), true);
     mkdirSync(artifacts, {recursive:true});
     for (const width of [1440, 390]) {
@@ -70,6 +83,8 @@ const {once} = require('node:events');
       await checkbox.scrollIntoViewIfNeeded();
       const box = await checkbox.locator('..').boundingBox();
       assert(box.x >= 0 && box.x + box.width <= width, 'PTZ checkbox fits the viewport');
+      const label = await skipWatermark.locator('..').boundingBox();
+      assert(label.x >= 0 && label.x + label.width <= width, 'MP4 exemption fits the viewport');
       assert(await page.locator('.table-users .pill').evaluateAll(elements => elements.every(el => {
         const range = document.createRange();
         range.selectNodeContents(el);
@@ -79,13 +94,16 @@ const {once} = require('node:events');
       await page.screenshot({path:join(artifacts, 'users-' + width + '.png')});
     }
     await page.getByLabel('Разрешить PTZ', {exact:true}).uncheck();
+    await skipWatermark.uncheck();
     await page.locator('[name="password"]').fill('changed-viewer123');
     await page.locator('[data-submit-button]').click();
     await page.getByText('Пользователь сохранён', {exact:true}).waitFor();
     assert.equal(await permission(), false, 'UI revocation applies on the next auth request');
-    await context.request.patch(endpoint, {data:{ptzAllowed:true}});
+    assert.equal(JSON.parse(await exportPolicy()).export_watermark.login, user.login);
+    await context.request.patch(endpoint, {data:{ptzAllowed:true, skipMp4Watermark:true}});
     const preserved = await (await context.request.patch(endpoint, {data:{adminComment:'keep PTZ'}})).json();
     assert.equal(preserved.user.ptzAllowed, true);
+    assert.equal(preserved.user.skipMp4Watermark, true);
     await context.request.patch(endpoint, {data:{ptz_allowed:false,role:'admin'}});
     assert.equal(await permission(), true, 'Admin role overrides the disabled flag');
     await context.request.patch(endpoint, {data:{role:'user'}});
@@ -97,10 +115,16 @@ const {once} = require('node:events');
     await viewerPage.locator('[name="password"]').fill('changed-viewer123');
     await viewerPage.locator('button[type="submit"],button.primary').first().click();
     await viewerPage.waitForURL(base + '/');
+    await viewerPage.goto(base + '/viewer/player?id=1');
+    assert.equal(await viewerPage.locator('.player-watermark span').first().textContent(), user.login);
+    assert.equal(await exportPolicy(), 'ok', 'Player still shows login while MP4 is exempt');
+    await context.request.patch(endpoint, {data:{skip_mp4_watermark:false}});
+    assert.equal((await viewer.request.patch(endpoint, {data:{skipMp4Watermark:true}})).status(), 403);
+    assert.equal(JSON.parse(await exportPolicy()).export_watermark.login, user.login);
     assert.equal((await viewer.request.patch(endpoint, {data:{ptzAllowed:true}})).status(), 403);
     assert.equal(await permission(), false, 'Viewer cannot grant themselves PTZ');
     assert.deepEqual(errors, []);
-    console.log('User PTZ browser: defaults, UI save/revoke, API preservation, admin override/demotion, self-escalation denial and desktop/mobile passed.');
+    console.log('User PTZ and MP4 watermark browser: UI, API, authorization, player and desktop/mobile passed.');
   } finally {
     if (browser) await browser.close();
     if (server && server.exitCode === null) { const exited = once(server, 'exit'); server.kill(); await exited; }

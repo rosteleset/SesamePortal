@@ -109,6 +109,7 @@ final class DB
 
         self::ensureColumn('users', 'admin_comment', 'TEXT');
         self::ensureColumn('users', 'hide_archive', 'INTEGER NOT NULL DEFAULT 0');
+        self::ensureColumn('users', 'skip_mp4_watermark', 'INTEGER NOT NULL DEFAULT 0');
         self::ensureColumn('users', 'ptz_allowed', 'INTEGER NOT NULL DEFAULT 0');
         self::ensureColumn('users', 'playback_ip_ranges', 'TEXT');
         self::ensureColumn('users', 'max_sessions', 'INTEGER NOT NULL DEFAULT 0');
@@ -221,6 +222,7 @@ final class DB
                 static_token_hash TEXT,
                 admin_comment TEXT,
                 hide_archive INTEGER NOT NULL DEFAULT 0,
+                skip_mp4_watermark INTEGER NOT NULL DEFAULT 0,
                 ptz_allowed INTEGER NOT NULL DEFAULT 0,
                 mosaic_columns INTEGER NOT NULL DEFAULT 3,
                 mosaic_preview_refresh VARCHAR(16),
@@ -327,6 +329,7 @@ final class DB
                 static_token_hash TEXT,
                 admin_comment TEXT,
                 hide_archive INTEGER NOT NULL DEFAULT 0,
+                skip_mp4_watermark INTEGER NOT NULL DEFAULT 0,
                 ptz_allowed INTEGER NOT NULL DEFAULT 0,
                 mosaic_columns INTEGER NOT NULL DEFAULT 3,
                 mosaic_preview_refresh VARCHAR(16),
@@ -434,6 +437,7 @@ final class DB
                 static_token_hash VARCHAR(255),
                 admin_comment TEXT,
                 hide_archive INTEGER NOT NULL DEFAULT 0,
+                skip_mp4_watermark INTEGER NOT NULL DEFAULT 0,
                 ptz_allowed INTEGER NOT NULL DEFAULT 0,
                 mosaic_columns INTEGER NOT NULL DEFAULT 3,
                 mosaic_preview_refresh VARCHAR(16),

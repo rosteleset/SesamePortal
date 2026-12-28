@@ -93,6 +93,10 @@ trait UsersApi
             array_key_exists('hideArchive', $input) || array_key_exists('hide_archive', $input)
                 ? (self::apiBool($input['hideArchive'] ?? $input['hide_archive']) ? 1 : 0)
                 : (int)($current['hide_archive'] ?? 0);
+        $skipMp4Watermark =
+            array_key_exists('skipMp4Watermark', $input) || array_key_exists('skip_mp4_watermark', $input)
+                ? (self::apiBool($input['skipMp4Watermark'] ?? $input['skip_mp4_watermark'] ?? false) ? 1 : 0)
+                : (int)($current['skip_mp4_watermark'] ?? 0);
         $adminComment = trim((string)($input['adminComment'] ?? $input['admin_comment'] ?? ($current['admin_comment'] ?? '')));
         $ptzAllowed =
             array_key_exists('ptzAllowed', $input) || array_key_exists('ptz_allowed', $input)
@@ -131,15 +135,15 @@ trait UsersApi
                         self::apiError(422, 'validation_failed', 'password must be at least 6 characters');
                         return;
                     }
-                    $pdo->prepare('UPDATE users SET login=?, password_hash=?, role=?, blocked=?, hide_archive=?, ptz_allowed=?, playback_ip_ranges=?, max_sessions=?, admin_comment=? WHERE id=?')
-                        ->execute([$login, password_hash($password, PASSWORD_DEFAULT), $role, $blocked, $hideArchive, $ptzAllowed, $ipRanges, $maxSessions, $adminComment, $id]);
+                    $pdo->prepare('UPDATE users SET login=?, password_hash=?, role=?, blocked=?, hide_archive=?, skip_mp4_watermark=?, ptz_allowed=?, playback_ip_ranges=?, max_sessions=?, admin_comment=? WHERE id=?')
+                        ->execute([$login, password_hash($password, PASSWORD_DEFAULT), $role, $blocked, $hideArchive, $skipMp4Watermark, $ptzAllowed, $ipRanges, $maxSessions, $adminComment, $id]);
                 } else {
-                    $pdo->prepare('UPDATE users SET login=?, role=?, blocked=?, hide_archive=?, ptz_allowed=?, playback_ip_ranges=?, max_sessions=?, admin_comment=? WHERE id=?')
-                        ->execute([$login, $role, $blocked, $hideArchive, $ptzAllowed, $ipRanges, $maxSessions, $adminComment, $id]);
+                    $pdo->prepare('UPDATE users SET login=?, role=?, blocked=?, hide_archive=?, skip_mp4_watermark=?, ptz_allowed=?, playback_ip_ranges=?, max_sessions=?, admin_comment=? WHERE id=?')
+                        ->execute([$login, $role, $blocked, $hideArchive, $skipMp4Watermark, $ptzAllowed, $ipRanges, $maxSessions, $adminComment, $id]);
                 }
             } else {
-                $pdo->prepare('INSERT INTO users(login, password_hash, role, blocked, hide_archive, ptz_allowed, playback_ip_ranges, max_sessions, admin_comment, daily_token, daily_token_date, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-                    ->execute([$login, password_hash($password, PASSWORD_DEFAULT), $role, $blocked, $hideArchive, $ptzAllowed, $ipRanges, $maxSessions, $adminComment, Util::randomToken(), TokenService::today(), Util::now()]);
+                $pdo->prepare('INSERT INTO users(login, password_hash, role, blocked, hide_archive, skip_mp4_watermark, ptz_allowed, playback_ip_ranges, max_sessions, admin_comment, daily_token, daily_token_date, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+                    ->execute([$login, password_hash($password, PASSWORD_DEFAULT), $role, $blocked, $hideArchive, $skipMp4Watermark, $ptzAllowed, $ipRanges, $maxSessions, $adminComment, Util::randomToken(), TokenService::today(), Util::now()]);
                 $id = DB::lastInsertId('users');
             }
             if ($blocked || $password !== '') {
@@ -159,7 +163,7 @@ trait UsersApi
             }
             throw $error;
         }
-        $after = self::rowById('users', $id) ?: ['login' => $login, 'role' => $role, 'blocked' => $blocked, 'hide_archive' => $hideArchive, 'ptz_allowed' => $ptzAllowed];
+        $after = self::rowById('users', $id) ?: ['login' => $login, 'role' => $role, 'blocked' => $blocked, 'hide_archive' => $hideArchive, 'skip_mp4_watermark' => $skipMp4Watermark, 'ptz_allowed' => $ptzAllowed];
         $afterGroupIds = self::linkedIds('user_groups', 'user_id', $id, 'group_id');
         self::logUserSaveAudit($actor, $id, $current, $after, $beforeGroupIds, $afterGroupIds);
         self::apiJson(['user' => self::apiUserRow($after, true, true)], $current ? 200 : 201);
@@ -202,6 +206,7 @@ trait UsersApi
             'role=' . self::auditFieldTransition($before, $after, 'role'),
             'blocked=' . self::auditFieldTransition($before, $after, 'blocked', true),
             'hide_archive=' . self::auditFieldTransition($before, $after, 'hide_archive', true),
+            'skip_mp4_watermark=' . self::auditFieldTransition($before, $after, 'skip_mp4_watermark', true),
             'ptz_allowed=' . self::auditFieldTransition($before, $after, 'ptz_allowed', true),
             'call_verification=' . (empty($before['call_phone']) ? 'off' : 'on') . '->' . (empty($after['call_phone']) ? 'off' : 'on'),
             'max_sessions=' . self::auditFieldTransition($before, $after, 'max_sessions', true),
@@ -248,6 +253,7 @@ trait UsersApi
             'lastLoginAt' => $user['last_login_at'] ?? null,
         ];
         if ($includeAdminComment) {
+            $row['skipMp4Watermark'] = (int)($user['skip_mp4_watermark'] ?? 0) === 1;
             $row['playbackIpRanges'] = (string)($user['playback_ip_ranges'] ?? '');
             $row['maxSessions'] = (int)($user['max_sessions'] ?? 0);
             $row['adminComment'] = (string)($user['admin_comment'] ?? '');
