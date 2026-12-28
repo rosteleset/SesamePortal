@@ -6,7 +6,7 @@ SesamePortal is a local PHP surveillance portal for SesameDVR installations. It
 manages DVR servers, users, groups, cameras, per-user playback tokens, favorites,
 and provides camera list, map and saved video wall pages backed by a SesameDVR auth backend.
 
-Download the [illustrated SesameDVR and SesamePortal administrator guide in Russian](docs/buyer-guide/index.html) and open the HTML file in a browser. It includes setup instructions, camera compatibility and feature history.
+Download the [illustrated SesameDVR and SesamePortal guide for administrators and operators in Russian](docs/user-manual/index.html) and open the HTML file in a browser. It includes setup instructions, camera compatibility and feature history.
 
 On cameras with the viewer watermark enabled, a supporting SesameDVR also burns
 the authenticated Portal login into downloaded archive MP4s using the camera's
