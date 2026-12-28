@@ -84,7 +84,7 @@ volume без отдельного OS-процесса `ffmpeg` на кажды�
 
 Камеры и регистраторы Dahua с Auto Register подключаются к DVR по Device ID.
 Через шлюз NetSDK на Linux x86-64 с опцией `vendor-agent` можно получать
-основной поток камеры или [выбранного канала регистратора](sesame-dvr-api.ru.md#dahua-auto-register). [Модели камер и версии прошивок](buyer-guide/camera-compatibility.ru.md).
+основной поток камеры или [выбранного канала регистратора](sesame-dvr-api.ru.md#dahua-auto-register). [Модели камер и версии прошивок](user-manual/camera-compatibility.ru.md).
 
 ### Live-просмотр
 
