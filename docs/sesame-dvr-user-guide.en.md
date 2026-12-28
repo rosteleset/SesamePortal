@@ -507,7 +507,9 @@ Switch to the regular archive to select an individual event.
 
 To identify exported copies, enable watermarking for the camera in Portal.
 When Portal authorizes the export, compatible DVRs embed the viewer's login
-in the archive or timelapse MP4. Open the downloaded file in a separate
+in the archive or timelapse MP4. A [per-user exemption](user-manual/index.html#watermark-exemption)
+applies to downloads from all cameras the user can access. The login remains
+visible in the player and on video walls. Open the downloaded file in a separate
 player to check the mark. Portal logs `archive.download` when it authorizes
 a regular archive request, even if the transfer fails. Timelapse exports
 do not produce this event. See the [illustrated example in Russian](user-manual/index.html#export-watermark).
@@ -975,7 +977,6 @@ sudo sesame-dvr-storage smoke --json
 
 ```bash
 sudo sesame-dvr-support-diagnostics
-sudo sesame-dvr-support-diagnostics --with-onvif-service
 ```
 
 This command creates a sanitized bundle. The bundle must not include raw
@@ -1089,12 +1090,12 @@ sudo sesame-dvr-update
 ### Collect Diagnostics for Support
 
 ```bash
-sudo sesame-dvr-support-diagnostics --with-onvif-service
+sudo sesame-dvr-support-diagnostics
 ```
 
-Send the generated `.tar.gz` bundle. Do not send raw `config.json`,
-`license.json`, private keys, or archived video files unless specifically
-agreed.
+[Inspect the bundle](user-manual/index.html#troubleshooting) before sharing it with support.
+Remove passwords, tokens and personal data from logs and process arguments.
+Keep the server configuration, license, private keys and footage out of the ticket.
 
 ## Troubleshooting
 

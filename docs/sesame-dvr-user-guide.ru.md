@@ -592,7 +592,9 @@ https://dvr.example.com/cam1/embed.html
 
 Для персональной маркировки включите водяной знак в карточке камеры Portal.
 При авторизации через Portal совместимый DVR наносит логин зрителя на копию
-обычной или ускоренной записи. [Проверьте скачанный файл](user-manual/index.html#export-watermark)
+обычной или ускоренной записи. Для отдельного пользователя можно
+[отключить маркировку MP4](user-manual/index.html#watermark-exemption) во всех доступных ему камерах.
+В плеере и на видеостене логин останется виден. [Проверьте скачанный файл](user-manual/index.html#export-watermark)
 в отдельном плеере. Строка `archive.download` в журнале Portal подтверждает
 разрешение на запрос обычного архивного MP4. У таймлапса такой строки нет.
 
@@ -1067,7 +1069,6 @@ sudo sesame-dvr-storage smoke --json
 
 ```bash
 sudo sesame-dvr-support-diagnostics
-sudo sesame-dvr-support-diagnostics --with-onvif-service
 ```
 
 Команда создаёт sanitized bundle. В bundle не должны попадать raw
@@ -1183,11 +1184,13 @@ sudo sesame-dvr-update
 ### Собрать diagnostics для поддержки
 
 ```bash
-sudo sesame-dvr-support-diagnostics --with-onvif-service
+sudo sesame-dvr-support-diagnostics
 ```
 
-Отправляйте полученный `.tar.gz` bundle. Не отправляйте raw `config.json`,
-`license.json`, private keys или архивные видеофайлы без отдельной договорённости.
+[Проверьте содержимое пакета](user-manual/index.html#troubleshooting) перед отправкой.
+Исключите пароли, токены и персональные данные из журналов и строк запуска
+процессов. Не прикладывайте к обращению конфигурацию сервера, лицензию,
+закрытые ключи и видеозаписи.
 
 ## Диагностика проблем
 

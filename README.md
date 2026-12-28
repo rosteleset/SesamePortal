@@ -10,7 +10,9 @@ Download the [illustrated SesameDVR and SesamePortal guide for administrators an
 
 When Portal authorizes an export from a camera with watermarking enabled,
 a compatible SesameDVR embeds the viewer's login in the downloaded archive
-or timelapse MP4. HLS segments and original recordings stay unchanged.
+or timelapse MP4. An administrator can [exempt an individual user](docs/user-manual/index.html#watermark-exemption)
+from MP4 watermarking across all their cameras. The player and video wall
+still show the login. HLS segments and original recordings stay unchanged.
 Upgrade DVR nodes before Portal. Older DVRs do not request the watermark
 policy. [Check the downloaded file outside Portal](docs/user-manual/index.html#export-watermark)
 (illustrated instructions in Russian).

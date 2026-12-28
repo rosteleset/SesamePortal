@@ -169,6 +169,8 @@ The DVR logs how many missing or damaged segments it had to skip.
 With compatible versions of SesamePortal and SesameDVR, administrators can
 enable watermarking per camera. When Portal authorizes the export, the DVR
 embeds the viewer's login in the downloaded archive or timelapse MP4.
+Administrators can [exempt individual users from MP4 watermarking](user-manual/index.html#watermark-exemption)
+while keeping the login visible in the player and on video walls.
 Watermarking requires a single H.264 or HEVC video track. The original
 recording stays unchanged.
 
