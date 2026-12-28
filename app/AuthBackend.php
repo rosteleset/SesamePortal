@@ -88,8 +88,11 @@ trait AuthBackend
         }
 
         if ($session) PortalSessions::touch($token, (int)$user['session_last_seen']);
-        if ($mp4Export && (int)($camera['watermark_enabled'] ?? 0) === 1) {
+        if ($mp4Export) {
             header('Cache-Control: no-store');
+        }
+        if ($mp4Export && (int)($camera['watermark_enabled'] ?? 0) === 1
+            && (int)($user['skip_mp4_watermark'] ?? 0) !== 1) {
             header('Content-Type: application/json; charset=utf-8');
             echo json_encode(['export_watermark' => [
                 'login' => (string)$user['login'],

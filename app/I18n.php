@@ -1484,6 +1484,25 @@ final class I18n
         }
 
         foreach ([
+            'ru' => 'Не встраивать водяной знак при скачивании MP4',
+            'en' => 'Do not embed a watermark in MP4 downloads',
+            'de' => 'Kein Wasserzeichen in MP4-Downloads einbetten',
+            'fr' => 'Ne pas intégrer de filigrane aux fichiers MP4 téléchargés',
+            'es' => 'No insertar marcas de agua en las descargas MP4',
+            'it' => 'Non inserire la filigrana nei file MP4 scaricati',
+            'pt' => 'Não inserir marca de água nos ficheiros MP4 transferidos',
+            'bg' => 'Не вграждай воден знак при изтегляне на MP4',
+            'pl' => 'Nie osadzaj znaku wodnego w pobieranych plikach MP4',
+            'zh' => '下载 MP4 时不嵌入水印',
+            'ja' => 'MP4 ダウンロード時に透かしを埋め込まない',
+            'ko' => 'MP4 다운로드 시 워터마크 삽입 안 함',
+            'ar' => 'عدم تضمين علامة مائية عند تنزيل ملفات MP4',
+            'hy' => 'MP4 ներբեռնելիս ջրանիշ չավելացնել',
+        ] as $locale => $label) {
+            $messages[$locale]['users.skipMp4Watermark'] = $label;
+        }
+
+        foreach ([
             'ru' => ['Обновлено', 'Создано', 'Все серверы', 'Все режимы', 'Архив: все', 'Архив включён', 'Архив выключен', 'Синхронизация: все', 'Синхронизация ok', 'Синхронизация с ошибкой', 'Read-only', 'Без результата', 'Все группы', 'Сортировка', 'Сортировка', 'Направление сортировки', 'По возрастанию', 'По убыванию', 'Сбросить'],
             'en' => ['Updated', 'Created', 'All servers', 'All modes', 'Archive: all', 'Archive on', 'Archive off', 'Sync: all', 'Sync ok', 'Sync failed', 'Read-only', 'No result', 'All groups', 'Sort', 'Sort', 'Sort direction', 'Ascending', 'Descending', 'Reset'],
             'de' => ['Aktualisiert', 'Erstellt', 'Alle Server', 'Alle Modi', 'Archiv: alle', 'Archiv aktiv', 'Archiv inaktiv', 'Sync: alle', 'Sync ok', 'Sync fehlgeschlagen', 'Read-only', 'Kein Ergebnis', 'Alle Gruppen', 'Sortierung', 'Sortierung', 'Sortierrichtung', 'Aufsteigend', 'Absteigend', 'Zurücksetzen'],
