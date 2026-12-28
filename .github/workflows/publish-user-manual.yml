@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - docs/user-manual/index.html
+      - docs/user-manual/index.en.html
       - .github/workflows/publish-user-manual.yml
   workflow_dispatch:
 
@@ -25,17 +26,19 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Prepare only the self-contained HTML manual
+      - name: Package the Russian and English HTML manuals
         shell: bash
         run: |
           set -euo pipefail
-          manual=docs/user-manual/index.html
-          test -f "$manual"
-          test -s "$manual"
-          test ! -L "$manual"
           site="$RUNNER_TEMP/manual-site"
-          mkdir -p "$site/user-manual"
-          install -m 0644 "$manual" "$site/user-manual/index.html"
+          mkdir -p "$site/user-manual/en"
+          for manual in docs/user-manual/index.html docs/user-manual/index.en.html; do
+            test -f "$manual"
+            test -s "$manual"
+            test ! -L "$manual"
+          done
+          install -m 0644 docs/user-manual/index.html "$site/user-manual/index.html"
+          install -m 0644 docs/user-manual/index.en.html "$site/user-manual/en/index.html"
           cat > "$site/index.html" <<'HTML'
           <!doctype html>
           <html lang="ru">

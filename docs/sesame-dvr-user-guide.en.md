@@ -43,7 +43,7 @@ Multiple renditions can share an adaptive HLS playlist.
 Find recordings by date and time or by ONVIF motion event. Export selected
 intervals to MP4. Use the monitoring panel to check streams, disks,
 viewer connections and logs. Check recording status and back up your data
-before an update. [Illustrated backup instructions in Russian](user-manual/index.html#dvr-backup).
+before an update. [Illustrated backup instructions](https://rosteleset.github.io/SesamePortal/user-manual/en/#dvr-backup).
 
 ## Server Requirements
 
@@ -507,12 +507,12 @@ Switch to the regular archive to select an individual event.
 
 To identify exported copies, enable watermarking for the camera in Portal.
 When Portal authorizes the export, compatible DVRs embed the viewer's login
-in the archive or timelapse MP4. A [per-user exemption](user-manual/index.html#watermark-exemption)
+in the archive or timelapse MP4. A [per-user exemption](https://rosteleset.github.io/SesamePortal/user-manual/en/#watermark-exemption)
 applies to downloads from all cameras the user can access. The login remains
 visible in the player and on video walls. Open the downloaded file in a separate
 player to check the mark. Portal logs `archive.download` when it authorizes
 a regular archive request, even if the transfer fails. Timelapse exports
-do not produce this event. See the [illustrated example in Russian](user-manual/index.html#export-watermark).
+do not produce this event. See the [illustrated example](https://rosteleset.github.io/SesamePortal/user-manual/en/#export-watermark).
 
 ### Encrypted recordings
 
@@ -524,11 +524,11 @@ If the DVR has already recorded footage for the new recipient, granting access
 to older recordings may fail. Check an older date with the new recipient's key
 before removing the previous recipient. Saving a removal can leave access to
 older recordings in place. Before deleting key envelopes permanently, check
-[access with another key](user-manual/index.html#archive-recipients).
+[access with another key](https://rosteleset.github.io/SesamePortal/user-manual/en/#archive-recipients).
 
 When the DVR encrypts recordings, standard WebRTC live video in Portal may
 start without an archive key. Select **Archive** in the player menu to test
-playback. [Check playback and MP4 export as the operator (in Russian)](user-manual/index.html#protected-portal).
+playback. [Check playback and MP4 export as a user](https://rosteleset.github.io/SesamePortal/user-manual/en/#protected-portal).
 
 In the player, select the PKCS#8 PEM private key file. Server-side HLS
 decryption requires consent to send the relevant content keys temporarily.
@@ -538,7 +538,7 @@ because it plays without the archive key. Timelapse is unavailable.
 
 On a shared workstation, click the key icon and select **Forget key**.
 Close other video tabs and sign out of Portal.
-[Illustrated instructions in Russian](user-manual/index.html#encrypted-playback).
+[Illustrated instructions](https://rosteleset.github.io/SesamePortal/user-manual/en/#encrypted-playback).
 
 ### Preview
 
@@ -595,8 +595,8 @@ Channel 1 is the default. For supported multichannel recorders, select the
 [channel number](sesame-dvr-api.ru.md#dahua-auto-register) and create a
 separate stream for each input.
 
-For firmware with a built-in agent, check the [list of compatible cameras](user-manual/camera-compatibility.ru.md)
-(in Russian) and confirm support for your hardware revision with the supplier.
+For firmware with a built-in agent, check the [list of compatible cameras](https://rosteleset.github.io/SesamePortal/user-manual/en/#cameras)
+and confirm support for your hardware revision with the supplier.
 
 ### Connecting SesameAgent
 
@@ -780,7 +780,7 @@ Automatic disk placement excludes S3.
 Choose direct recording or buffer video on a local disk before upload.
 Back up local indexes and any encryption keys. The bucket alone is insufficient
 for recovery. Check uploads in **Monitoring → Storage → S3**.
-[Illustrated S3 setup in Russian](user-manual/index.html#s3-archive).
+[Illustrated S3 setup](https://rosteleset.github.io/SesamePortal/user-manual/en/#s3-archive).
 
 A legacy configuration without a `storage` block automatically operates as
 `SingleVolume` with the `default` volume whose root is `dvrRoot`.
@@ -795,7 +795,7 @@ To reduce file count, open the stream's archive settings and enable **Group segm
 in one file** for a stream that records to disk. Set **Target file duration, min** to
 1–60 minutes. The default is 5 minutes. Each completed segment is available
 before the file closes. HLS and LL-HLS URLs stay the same. Check live playback
-and a new archive interval. [Stream and template examples in Russian](user-manual/index.html#archive-packs).
+and a new archive interval. [Stream and template examples](https://rosteleset.github.io/SesamePortal/user-manual/en/#archive-packs).
 
 Back up the indexes together with the video. Turning off grouping leaves
 existing files in their original format.
@@ -808,7 +808,7 @@ The event retention period extends continuous recording retention. With
 `14d` of continuous video and `7d` of extra retention, motion clips can remain
 available for up to 21 days. A storage quota can shorten that period.
 For ONVIF, keep the event history for at least 21 days in this example.
-[Event retention examples in Russian](user-manual/index.html#events).
+[Event retention examples](https://rosteleset.github.io/SesamePortal/user-manual/en/#events).
 
 ### Checking Recording After Switching Volumes
 
@@ -1093,7 +1093,7 @@ sudo sesame-dvr-update
 sudo sesame-dvr-support-diagnostics
 ```
 
-[Inspect the bundle](user-manual/index.html#troubleshooting) before sharing it with support.
+[Inspect the bundle](https://rosteleset.github.io/SesamePortal/user-manual/en/#troubleshooting) before sharing it with support.
 Remove passwords, tokens and personal data from logs and process arguments.
 Keep the server configuration, license, private keys and footage out of the ticket.
 
@@ -1229,7 +1229,7 @@ reaches its limit, the DVR excludes it from new recordings. Make sure other
 volumes can accept recordings.
 
 Check camera retention settings, automatic cleanup and the deletion queue.
-For S3 streams, [inspect the local buffer](user-manual/index.html#s3-archive).
+For S3 streams, [inspect the local buffer](https://rosteleset.github.io/SesamePortal/user-manual/en/#s3-archive).
 After freeing space, play a recent recording to confirm recovery.
 
 ## HTTP Endpoints for Integrations

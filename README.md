@@ -6,16 +6,15 @@ SesamePortal is a local PHP surveillance portal for SesameDVR installations. It
 manages DVR servers, users, groups, cameras, per-user playback tokens, favorites,
 and provides camera list, map and saved video wall pages backed by a SesameDVR auth backend.
 
-Download the [illustrated SesameDVR and SesamePortal guide for administrators and operators in Russian](docs/user-manual/index.html) and open the HTML file in a browser. It includes setup instructions, camera compatibility and feature history.
+Read the [SesameDVR and SesamePortal User and Administrator Guide](https://rosteleset.github.io/SesamePortal/user-manual/en/) online or download the [English HTML file](docs/user-manual/index.en.html) for offline use. The guide includes illustrated setup instructions, camera compatibility and feature history.
 
 When Portal authorizes an export from a camera with watermarking enabled,
 a compatible SesameDVR embeds the viewer's login in the downloaded archive
-or timelapse MP4. An administrator can [exempt an individual user](docs/user-manual/index.html#watermark-exemption)
+or timelapse MP4. An administrator can [exempt an individual user](https://rosteleset.github.io/SesamePortal/user-manual/en/#watermark-exemption)
 from MP4 watermarking across all their cameras. The player and video wall
 still show the login. HLS segments and original recordings stay unchanged.
 Upgrade DVR nodes before Portal. Older DVRs do not request the watermark
-policy. [Check the downloaded file outside Portal](docs/user-manual/index.html#export-watermark)
-(illustrated instructions in Russian).
+policy. [Check the downloaded file outside Portal](https://rosteleset.github.io/SesamePortal/user-manual/en/#export-watermark).
 
 ## Data storage and interface language
 
@@ -194,7 +193,7 @@ exchanges timestamps as absolute values.
 
 ## Screenshots
 
-All screenshots use a demo site. The map, cameras, video, accounts and server metrics are fictional. Mobile views were captured in a phone emulator. [Open the illustrated handbook in Russian](docs/user-manual/index.html).
+All screenshots use a demo site. The map, cameras, video, accounts and server metrics are fictional. Mobile views were captured in a phone emulator. [Open the illustrated guide](https://rosteleset.github.io/SesamePortal/user-manual/en/).
 
 ### SesameDVR
 

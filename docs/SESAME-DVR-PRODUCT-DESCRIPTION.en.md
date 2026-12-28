@@ -83,7 +83,7 @@ Dahua cameras and recorders with Auto Register connect to the DVR by Device ID.
 The NetSDK gateway on Linux x86-64 requires the `vendor-agent` feature and
 supports the main stream of a camera or a [selected recorder channel](sesame-dvr-api.ru.md#dahua-auto-register).
 
-For cameras with embedded agents, see the [list of compatible models](user-manual/camera-compatibility.ru.md) (in Russian).
+For cameras with embedded agents, see the [list of compatible models](https://rosteleset.github.io/SesamePortal/user-manual/en/#cameras).
 
 ### Live Viewing
 
@@ -125,12 +125,12 @@ For cameras with ONVIF events, the embedded player can play archive video in a
 motion-only mode. Intervals without motion events are skipped while the
 timeline remains tied to the actual archive time.
 
-[Event retention](user-manual/index.html#events) keeps motion clips beyond the
+[Event retention](https://rosteleset.github.io/SesamePortal/user-manual/en/#events) keeps motion clips beyond the
 continuous recording period. For example, 14 days of continuous recording and
 7 extra days keep motion clips for up to 21 days. Set a storage quota and
 choose how much video to include before and after each event.
 
-[Timelapse](user-manual/index.html#timelapse) speeds up review of long periods.
+[Timelapse](https://rosteleset.github.io/SesamePortal/user-manual/en/#timelapse) speeds up review of long periods.
 The timeline shows when each frame was captured.
 
 Each camera can have its own retention period within licence limits. MP4 and
@@ -148,12 +148,12 @@ across several disks. Assign a specific volume to a stream or select a
 round-robin, weighted round-robin or least-used policy. If a volume goes
 offline, recordings on the remaining disks stay accessible.
 
-[Grouping segments](user-manual/index.html#archive-packs) reduces file count
+[Grouping segments](https://rosteleset.github.io/SesamePortal/user-manual/en/#archive-packs) reduces file count
 on disk or the number of objects in a bucket when using local buffering.
 The target duration is 1–60 minutes per file. Each completed segment is
 available immediately. HLS and LL-HLS URLs stay the same.
 
-[S3 recording](user-manual/index.html#s3-archive) supports
+[S3 recording](https://rosteleset.github.io/SesamePortal/user-manual/en/#s3-archive) supports
 direct uploads and local buffering. A local buffer can absorb an outage
 until it fills up. Direct recording leaves no local video copy to recover
 a lost segment. Back up the local indexes and any encryption keys.
@@ -169,7 +169,7 @@ The DVR logs how many missing or damaged segments it had to skip.
 With compatible versions of SesamePortal and SesameDVR, administrators can
 enable watermarking per camera. When Portal authorizes the export, the DVR
 embeds the viewer's login in the downloaded archive or timelapse MP4.
-Administrators can [exempt individual users from MP4 watermarking](user-manual/index.html#watermark-exemption)
+Administrators can [exempt individual users from MP4 watermarking](https://rosteleset.github.io/SesamePortal/user-manual/en/#watermark-exemption)
 while keeping the login visible in the player and on video walls.
 Watermarking requires a single H.264 or HEVC video track. The original
 recording stays unchanged.
@@ -205,8 +205,7 @@ Exporting an encrypted recording as an ordinary MP4 requires the DVR to allow
 temporary CEK transfer. This is disabled by default. Starting a download
 triggers the transfer without a separate consent dialog. The recipient's
 private key stays in the browser. The downloaded file plays without it.
-[Viewing and exporting encrypted footage](user-manual/index.html#encrypted-playback)
-(illustrated instructions in Russian).
+[Viewing and exporting encrypted footage](https://rosteleset.github.io/SesamePortal/user-manual/en/#encrypted-playback).
 
 WebRTC can be disabled per stream. Compatible SesameAgent SRT streams in
 `passthrough_cbcs` mode support end-to-end encrypted WebRTC live video.
