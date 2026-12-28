@@ -630,7 +630,7 @@ SesameDVR при `sync=true`:
 В ответе API камеры поле `blocked` относится к блокировке в Portal.
 Для потока `read_only` проверяйте его отдельно от `enabled` в DVR.
 Например, DVR может продолжать запись при закрытом доступе через Portal.
-[Как проверить доступ под учётной записью оператора](user-manual/index.html#portal-sessions).
+[Как проверить доступ под учётной записью пользователя](user-manual/index.html#portal-sessions).
 
 ### GET /api/portal/v1/cameras/{id}/playback
 
