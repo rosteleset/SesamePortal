@@ -660,8 +660,8 @@ curl --fail --silent --show-error --get \
 
 ### Проверка тома S3
 
-В версиях с [экспериментальной записью в S3](user-manual/index.html#s3-archive)
-используйте ID тома из `storage.s3Volumes`. Передайте пустой объект JSON
+Для проверки [тома S3](user-manual/index.html#s3-archive) используйте
+его ID из `storage.s3Volumes`. Передайте пустой объект JSON
 в запросе проверки. При успехе сервер вернёт HTTP 200 и `ok: true`.
 При HTTP 422 проверьте поле `error` или результаты отдельных операций
 в `checks.basic`, `checks.multipart` и `checks.deleteObjects`.
