@@ -5,7 +5,7 @@
 Sesame DVR is a server-side video recording and viewing system for IP cameras.
 The product is installed on a Linux server, connects to cameras and other video
 sources over RTSP/HTTP URLs and UDP multicast, accepts push delivery over
-RTMP/SRT, maintains a video archive, serves live video, and provides a web
+RTMP, SRT and RTSP, maintains a video archive, serves live video, and provides a web
 interface for stream management, archive playback, and system diagnostics.
 
 Sesame DVR can be used as a lightweight DVR/NVR server at sites that require
@@ -31,7 +31,7 @@ or archived video through a browser, API, or embedded player.
 - exposing OpenMetrics/Prometheus metrics for external monitoring and alerting;
 - collecting ONVIF motion events and correlating motion with the video archive;
 - retaining only archive intervals protected by events;
-- storing archives in SingleVolume or MultiVolume mode with per-volume catalogs;
+- single-disk and multi-disk archives, plus experimental S3 recording.
 - DVR server redundancy with automatic backup recording and recovery of missing
   archive intervals;
 - centralized management of large camera deployments within license and server
@@ -43,7 +43,7 @@ or archived video through a browser, API, or embedded player.
 
 Sesame DVR accepts video from IP cameras and other sources over RTSP or a
 compatible HTTP URL, local UDP multicast/MPEG-TS, and push delivery over
-RTMP/FLV or SRT/MPEG-TS. It supports direct ingest, HLS and UDP multicast
+RTMP/FLV, SRT/MPEG-TS or RTSP. It supports direct ingest, HLS and UDP multicast
 passthrough, uploaded looped video files, and static JPEG sources.
 
 Each stream can configure its source, TCP/UDP transport for RTSP, archive and
@@ -65,15 +65,11 @@ by `streamid=sesame:stream=<streamName>`, so a separate public port is not
 required for every camera.
 
 Compatible direct-ingest streams can simultaneously publish an additional
-MPEG-TS UDP multicast output. It uses its own bounded queue, so a failure of the
-extra relay does not stop archive recording, Live HLS, or WebRTC.
+MPEG-TS UDP multicast output. If the relay fails, archive recording and live
+playback over HLS and WebRTC continue.
 
-The service starts enabled cameras automatically, monitors their runtime state,
-and can restart a stream when archive recording stops advancing. In the
-protected edition, the primary ingest path is the native `ffmpeg_nif`, which
-writes self-initializing fMP4 segment files directly to the selected storage
-volume without a separate operating-system `ffmpeg` process for every
-compatible stream.
+SesameDVR starts enabled cameras automatically, monitors incoming video,
+and can restart a stream if recording stops advancing.
 
 For multicast MPEG-TS, use `udp://` for raw TS or `rtp://` for RTP packets.
 Use `hls_passthrough` for HLS with MPEG-TS segments. For fMP4 segments, select
@@ -86,6 +82,8 @@ AAC output supports 8, 16, 24 and 48 kHz.
 Dahua cameras and recorders with Auto Register connect to the DVR by Device ID.
 The NetSDK gateway on Linux x86-64 requires the `vendor-agent` feature and
 supports the main stream of a camera or a [selected recorder channel](sesame-dvr-api.ru.md#dahua-auto-register).
+
+For cameras with embedded agents, see the [list of compatible models](user-manual/camera-compatibility.ru.md) (in Russian).
 
 ### Live Viewing
 
@@ -100,10 +98,11 @@ Browser playback options include:
 This allows Sesame DVR to serve as a live video source for an operator console,
 customer portal, or standalone camera page.
 
-WebRTC can be enabled or disabled independently for each stream. When long-term
-recording is not required, Sesame DVR keeps only a short bounded live buffer for
-Live HLS and other live use cases. Depending on configuration, the buffer can
-reside on disk or in memory; this does not change the playback contract.
+WebRTC can be enabled or disabled independently for each stream. With
+recording disabled, DVR keeps a short live buffer on disk or in memory.
+Direct and UDP multicast sources can also start on demand. DVR starts
+receiving video when an HLS, LL-HLS or WebRTC viewer connects and stops
+one minute after the last viewer leaves.
 
 Each stream has separate controls for HLS, LL-HLS, WebRTC, MP4, JPEG, the
 embedded player and the playback API. RTSP output has its own settings.
@@ -126,26 +125,17 @@ For cameras with ONVIF events, the embedded player can play archive video in a
 motion-only mode. Intervals without motion events are skipped while the
 timeline remains tied to the actual archive time.
 
-A separate event archive retention mode can retain only intervals protected by
-events, with configurable padding before and after an event, maximum age, total
-duration, and byte quota. Regular and event-based retention use the same current
-archive map and do not require scanning the file system.
+[Event retention](user-manual/index.html#events) keeps motion clips beyond the
+continuous recording period. For example, 14 days of continuous recording and
+7 extra days keep motion clips for up to 21 days. Set a storage quota and
+choose how much video to include before and after each event.
 
-When timelapse is enabled for a camera, Sesame DVR stores a separate accelerated
-video archive. Raw timelapse frames are used as staging data; a background task
-then packages them into HLS/fMP4 chunks and updates the materialized timelapse
-manifest. Timelapse playback therefore does not need to rebuild a playlist by
-scanning the archive on every request. The player has a separate media duration
-for timelapse playback, while the timeline and current-frame label remain tied
-to the real archive time.
+[Timelapse](user-manual/index.html#timelapse) speeds up review of long periods.
+The timeline shows when each frame was captured.
 
-Each camera can have its own retention period. Old recordings are removed
-automatically according to retention settings and license limits.
-
-Native ingest can also create periodic MP4 and JPEG previews. For archived
-cameras, previews are stored next to the hourly data on the corresponding volume
-and follow the same retention policy. For live-buffer streams, the server keeps
-only the latest MP4 and JPEG previews and replaces them with newer ones.
+Each camera can have its own retention period within licence limits. MP4 and
+JPEG previews expire with the recordings they represent. For streams without
+archive recording, the latest previews replace the previous ones.
 
 ### Storage and Scaling
 
@@ -153,47 +143,46 @@ Camera indexes, events and volume metadata can reside on an SSD while video
 remains on HDDs. The default directory applies to new streams and volumes.
 Existing camera metadata can be moved while recording continues.
 
-A standard installation uses `SingleVolume`; the default archive is located at
-`/var/dvr/segments`. Large installations can use `MultiVolume`, where several
-storage volumes remain online at the same time and new segments are distributed
-using the `single`, `round_robin`, `weighted_round_robin`, or `least_used`
-policy.
+Use `SingleVolume` for a single disk or `MultiVolume` to spread recordings
+across several disks. Assign a specific volume to a stream or select a
+round-robin, weighted round-robin or least-used policy. If a volume goes
+offline, recordings on the remaining disks stay accessible.
 
-Each volume has its own compact archive and preview indexes. If one volume goes
-offline, archive playback shows gaps only for ranges stored on that volume,
-while the remaining volumes stay available. Public MultiVolume archive URLs use
-the `/dvr/v/<volume_id>/<camera>/...` form. The managed nginx site serves these
-segments directly from disk and is maintained by the standard updater.
+[Grouping segments](user-manual/index.html#archive-packs) reduces file count
+on disk or the number of objects in a bucket when using local buffering.
+The target duration is 1–60 minutes per file. Each completed segment is
+available immediately. HLS and LL-HLS URLs stay the same.
 
-During normal operation, Sesame DVR trusts its indexes and does not locate media
-by enumerating directories. Current state is updated as media is created or
-deleted, and background native processes persist it to disk. A full file-system
-scan is reserved for explicitly requested repair or recovery operations.
-
-Segment writes, commits, index updates, and physical deletion all pass through
-the shared Native IO / Disk IO scheduler. This provides priorities and per-work
-class limits so archive recording remains the highest-priority workload even
-during retention, rebuilds, or bulk deletion.
+Experimental [S3 recording](user-manual/index.html#s3-archive) supports
+direct uploads and local buffering. A local buffer can absorb an outage
+until it fills up. Direct recording leaves no local video copy to recover
+a lost segment. Back up the local indexes and any encryption keys.
 
 ### Archive Export
 
-The player exports up to an hour of archive as one MP4. It splits longer
-intervals at clock-hour boundaries. Users can download individual files or
-all parts. If some segments are missing or unreadable, the DVR exports
-available footage and logs the skipped count. The MP4 can be shorter than
-the selected interval.
+The player exports up to one hour of regular recordings as one MP4 and
+splits longer intervals at clock-hour boundaries. Users can download
+individual parts or all files. Allow extra time around an important event
+and check the downloaded copy. Recording gaps may shorten an export.
+The DVR logs how many missing or damaged segments it had to skip.
 
 With compatible versions of SesamePortal and SesameDVR, administrators can
-enable watermarking per camera. The DVR embeds the viewer's login in the
-downloaded archive or timelapse MP4. The original recording stays unchanged.
+enable watermarking per camera. When Portal authorizes the export, the DVR
+embeds the viewer's login in the downloaded archive or timelapse MP4.
+Watermarking requires a single H.264 or HEVC video track. The original
+recording stays unchanged.
 
 ### Encrypted Streams
 
 With the `encryption` license feature, Sesame DVR can store Live HLS and archive
 video as SAMPLE-AES/CBCS `1:9`. The owner's key pair is generated in the browser:
 the server stores only the public key, while the private key is offered to the
-user as a download and is never stored in Sesame DVR. Losing the private key
-means losing access to the encrypted archive.
+user as a download and is never stored in Sesame DVR. If all applicable private
+keys are lost, an administrator password cannot restore access to the footage.
+
+With server-side encryption, administrators can add multiple recipients and
+grant access to older footage separately. A recipient can retain access to
+older footage after being removed from the list for new recordings.
 
 Two recording modes are supported:
 
@@ -205,18 +194,24 @@ Two recording modes are supported:
   stream, Sesame DVR never receives clear video, clear content keys, or the
   owner's private key.
 
-In compatible Chromium clients, the embedded player unwraps content keys locally
-and uses ClearKey/EME without sending clear keys to the server. Safari uses an
-explicitly confirmed compatibility mode: the browser temporarily supplies only
-the keys required by a short-lived playback session, and Sesame DVR decrypts the
-requested fragments in memory. The same confirmed mechanism is used to export a
-selected encrypted interval as a regular MP4 file. Temporary keys and clear
-fragments are not written to disk or shared cache.
+Compatible Chromium browsers can decrypt HLS locally using ClearKey/EME.
+For server-side HLS decryption, the player asks for consent to send the
+necessary content encryption keys (CEKs) to the DVR temporarily. Desktop
+Firefox and Safari can use this mode.
 
-WebRTC remains a separate live channel and can be disabled per stream. It is not
-available for end-to-end encrypted Edge Agent passthrough because Sesame DVR has
-no clear video stream. Content-key records that are no longer referenced are
-removed as the associated archive expires under retention.
+Exporting an encrypted recording as an ordinary MP4 requires the DVR to allow
+temporary CEK transfer. This is disabled by default. Starting a download
+triggers the transfer without a separate consent dialog. The recipient's
+private key stays in the browser. The downloaded file plays without it.
+[Viewing and exporting encrypted footage](user-manual/index.html#encrypted-playback)
+(illustrated instructions in Russian).
+
+WebRTC can be disabled per stream. Compatible SesameAgent SRT streams in
+`passthrough_cbcs` mode support end-to-end encrypted WebRTC live video.
+This mode is video-only and requires a recipient key and a browser with
+WebRTC Encoded Transform support.
+
+The DVR removes unused content key records as the associated archive expires.
 
 ### Redundancy and Archive Recovery
 
@@ -305,10 +300,9 @@ load.
 
 ### Public Access
 
-The installer can publish Sesame DVR through nginx. The application continues
-to listen internally on `127.0.0.1:3000`, while nginx accepts external HTTP or
-HTTPS requests, proxies the web interface and API, and serves DVR segments
-directly from disk.
+The installer can configure nginx to provide HTTP or HTTPS access to the web
+interface, API, and archive. With this setup, the DVR listens on
+`127.0.0.1:3000`. Port `3000` does not need to be open to external clients.
 
 When a domain is provided, the installer can issue a Let's Encrypt certificate
 through ACME and enable HTTPS. If the server already has a custom nginx
@@ -373,15 +367,11 @@ system:
 - configuration and license state in `/var/lib/sesame-dvr`;
 - the default video archive in `/var/dvr/segments`;
 - additional archive volumes under the roots configured for storage volumes;
-- preview files next to the camera's hourly data on the corresponding archive or
-  disk live-buffer volume, or in the native memory live buffer;
+- previews on disk, in S3, or in memory depending on the configuration.
 - ONVIF events in `/var/dvr/onvif-events`;
 - the application in `/opt/sesame-dvr/current`.
 
-The archive does not require a database. Sesame DVR maintains the current map of
-segments, previews, and encryption-key references in the native runtime and
-persists compact indexes next to each volume's data. Repairing from media files
-is a separate administrative operation, not part of the normal read path.
+The archive does not require a separate database.
 
 ## Important Limitations
 
@@ -400,6 +390,4 @@ the owner's private key.
 
 Performance and maximum camera count depend on CPU, storage, network, camera
 codec profiles, bitrate, archive retention, and the features enabled for the
-installation. The protected runtime is designed for `ffmpeg_nif` ingest. The
-external CLI `ffmpeg` producer remains available for unprotected/development
-scenarios and is not a production fallback in a protected build.
+installation.

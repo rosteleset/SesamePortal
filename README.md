@@ -8,24 +8,16 @@ and provides camera list, map and saved video wall pages backed by a SesameDVR a
 
 Download the [illustrated SesameDVR and SesamePortal guide for administrators and operators in Russian](docs/user-manual/index.html) and open the HTML file in a browser. It includes setup instructions, camera compatibility and feature history.
 
-On cameras with the viewer watermark enabled, a supporting SesameDVR also burns
-the authenticated Portal login into downloaded archive MP4s using the camera's
-watermark intensity. Upgrade DVR nodes before Portal: an older DVR never requests
-the export policy. This is specific to Portal-authorized MP4 downloads; HLS
-segments and the original recordings are unchanged.
+When Portal authorizes an export from a camera with watermarking enabled,
+a compatible SesameDVR embeds the viewer's login in the downloaded archive
+or timelapse MP4. HLS segments and original recordings stay unchanged.
+Upgrade DVR nodes before Portal. Older DVRs do not request the watermark
+policy. [Check the downloaded file outside Portal](docs/user-manual/index.html#export-watermark)
+(illustrated instructions in Russian).
 
-## Local Development
+## Data storage and interface language
 
-```bash
-php bin/portal migrate
-php bin/portal create-admin admin admin123
-php -S 127.0.0.1:8080 -t public
-```
-
-Open `http://127.0.0.1:8080`.
-
-Default local state is stored in `var/portal.sqlite`. Production installs use
-`/var/lib/sesame-portal`.
+The installer uses `/var/lib/sesame-portal` for portal data.
 
 SQLite is the default storage backend. PostgreSQL/MySQL can be selected through
 config or environment variables:
@@ -71,17 +63,15 @@ open: go to your phone's home screen and tap the new SesamePortal icon. A regula
 shortcut may open a browser tab. If Firefox does not offer app installation,
 use Chrome.
 
-Select **Remember me** when signing in on a personal device. The server does not
-impose a fixed login lifetime: access lasts until logout, password change,
-account blocking/deletion, or revocation. Closing the app, restarting the server,
-or garbage-collecting PHP sessions does not require another login. Leaving the
-checkbox off retains ordinary browser-session behavior.
+On a personal device, select **Remember me** to sign in again after closing
+the app or restarting the server, provided a session slot is available.
+Use **Logout** before leaving a shared workstation.
 
-The app does not store the password. Each remembered login gets a random device
-token, stored only as a hash in `remembered_logins`. Its cookie uses `HttpOnly`,
-`SameSite=Lax`, and `Secure` with HTTPS. Logout revokes the current device token;
-password changes and account blocking through the UI/API revoke all remembered
-logins for that account. CLI backups exclude device tokens, and restoring a
+The app does not store the password. Each remembered login uses a random
+device token. Portal stores only its hash. The cookie uses `HttpOnly`,
+`SameSite=Lax` and, over HTTPS, `Secure`. Logging out revokes the token on
+that device. Password changes and account blocking revoke all remembered
+logins for that account. CLI backups exclude device tokens. Restoring a
 backup clears existing remembered logins.
 
 When an account reaches its active session limit, signing in with a password
@@ -90,6 +80,11 @@ The list shows each browser, its IP and its last activity. Ending a session also
 revokes **Remember me** for that device. Canceling leaves all sessions intact.
 If a slot is already free at confirmation, nobody is signed out. A remembered
 login alone never displaces another session.
+
+Reducing the limit leaves existing sessions active. To sign out one device,
+open the account in **Users** and end the corresponding session. After
+30 minutes of inactivity the session frees its slot. A remembered browser
+can sign in again if a slot is available.
 
 **Optional call verification after the password** is off by default. In
 **Settings → Call verification**, enter the ISDN HTTPS endpoint (without query
@@ -119,16 +114,11 @@ proxy, set `base_url` to the public `https://` URL or configure PHP's `HTTPS`
 parameter correctly. Client-supplied `X-Forwarded-Proto` is not automatically
 trusted.
 
-The service worker caches only a public offline explanation. It never caches
-authenticated pages, camera images, video, API responses or playback tokens.
-Video requires access to the server. `/manifest.webmanifest` and `/sw.js` are
-public. Deploy at the HTTPS site root; localhost is supported for development,
-but remote plain HTTP does not support PWA functionality.
-
-Run `bash tests/http_smoke.sh`, `bash tests/release_smoke.sh`, and
-`node tests/pwa_browser.cjs` (requires Playwright and installed Chrome). The browser
-test uses a temporary database and checks installability, restart, revocation,
-cookie renewal, mobile layout and offline behavior.
+Install the PWA at the root of an HTTPS site. Remote sites using plain HTTP
+do not support installation. Allow unauthenticated access to `/manifest.webmanifest`
+and `/sw.js`. Only the offline notice is available when the
+server is unreachable. The app does not cache authenticated pages, camera
+images, video, API responses or playback tokens.
 
 ## Camera Modes
 
@@ -139,47 +129,44 @@ Choose one of two management modes for each camera.
   (`display_name`/`displayName`) is sent as the stream `displayName`;
   `dvr_stream_name` stays the URL-safe technical stream name used by DVR
   endpoints.
-- `read_only`: SesamePortal does not change DVR configuration and only uses the
-  selected DVR server plus `dvr_stream_name` for preview, auth, and playback.
+- In `read_only` mode, configure the stream in SesameDVR. Blocking the
+  camera in Portal restricts viewing through Portal while the DVR can keep
+  recording. To restart a disabled stream, enable it on the DVR.
 
 Configure remote cameras on SesameDVR and import their streams into Portal.
 During an upgrade or backup restore, cameras previously managed through an
 agent move to `read_only`. Stream names, groups and access permissions stay
 in place.
 
-Opening an existing camera's settings reads its current stream configuration
-from DVR. Saving sends only fields changed relative to that form's snapshot;
-unchanged settings, including concurrent DVR edits, are not sent back. Each tab
-has its own snapshot. If DVR cannot be read, managed-camera saving is blocked
-instead of writing the cached configuration. API updates forward only explicitly
-supplied fields. Creation and the separate manual sync action still send the
-full Portal-managed configuration.
+Opening a camera reads its current settings from the DVR. When you save,
+Portal sends only the fields you changed in that tab. Changes to other fields
+made on the DVR in the meantime are preserved. If Portal cannot read the
+settings, saving a managed camera is disabled. Check connectivity and reopen
+the camera.
 
-The administrative camera table and list API filter and paginate local data
-without waiting for DVRs. After the table is displayed, the browser requests
-the current archive depth and recording flag once per relevant DVR. Results
-update the rows and pagination in place, not the edit form or filter controls.
-Concurrent visits reuse a DVR response for 15 seconds. There is no scheduled
-or periodic poll; the list API only reads local data. Until the first
-observation the list uses the configured values.
-Observations are stored separately so unsent `skipSync` edits remain intact.
-Opening a camera form also refreshes this metadata. An unavailable DVR or
-missing stream leaves the last known values intact and shows a table warning.
+API updates apply only the fields you supply. Creating a camera and running
+a manual sync both send the full set of parameters managed by Portal.
 
-Per camera, Portal can add an HTML/CSS watermark with the current user's login
-over the Portal player and control its intensity. The video stream is not
-transcoded for this.
+The list API returns the values held by Portal. The table shows these first.
+When you open the table, Portal checks archive retention and recording status
+with the DVR. You can search and sort cameras during the check. Updates leave
+your filters and unsaved edits intact. There is no periodic polling. If the DVR
+is unavailable or a stream is missing, the table shows a warning and the last
+known values.
+
+Portal can display the viewer's login over the video without transcoding
+the stream. Set the intensity for each camera. The player hides the snapshot
+button while watermarking is enabled.
 
 ## Viewer UI
 
 The **List** page (formerly Mosaic, still at `/`) supports all/favorites/group filtering, case-insensitive search by
 camera title or technical stream name, pagination, and a 2-6 cameras-per-row
 density switch. Page size follows the selected density: 4/6/12/15/18 cameras for
-2/3/4/5/6 columns. It uses fixed 16:9 camera cards. Preview images are
-preloaded behind a loader and then swapped in, so refreshes do not show
-half-loaded images. The preview refresh interval is configurable in **Personal settings → List**,
-including an `Off` mode. If a DVR stream is offline, the card shows `Stream
-unavailable`; an old preview may still be shown with that status overlay.
+2/3/4/5/6 columns. Each 16:9 card shows the previous
+preview until the next image loads. Choose the refresh interval or turn
+refreshes off in **Personal settings → List**. If the DVR stream goes offline,
+the card may still show the last preview with a `Stream unavailable` warning.
 
 The map view supports the same filters and search. It auto-fits the current
 camera set, clusters nearby cameras at lower zoom levels, shows camera
@@ -197,32 +184,33 @@ spacing, and fullscreen playback controls hide when idle.
 Shared playback requires an updated DVR with wall-control protocol v1.
 Users with hidden archive have live controls only. Walls
 preserve camera watermarks, and suspend offscreen players and hidden tabs.
-Remounting a player rechecks access, obtains the current user token and applies
-the shared playback position. See [video wall playback](docs/VIDEO-WALL-PLAYBACK.md).
-Group inheritance and the administrative **Cameras** page remain unchanged.
+When a tile returns to view, Portal checks access again and resumes playback
+at the current shared position. See [video wall playback](docs/VIDEO-WALL-PLAYBACK.md).
 
 All UI timestamps are rendered in the browser timezone. The server stores and
 exchanges timestamps as absolute values.
 
 ## Screenshots
 
+All screenshots use a demo site. The map, cameras, video, accounts and server metrics are fictional. Mobile views were captured in a phone emulator. [Open the illustrated handbook in Russian](docs/user-manual/index.html).
+
 ### SesameDVR
 
-| Streams and playback | Monitoring | ONVIF |
+| Live HLS playback | Server monitoring | ONVIF |
 | --- | --- | --- |
-| <img src="docs/screenshots/sesamedvr-streams.jpg" alt="SesameDVR streams and player" width="280"> | <img src="docs/screenshots/sesamedvr-monitoring.jpg" alt="SesameDVR monitoring" width="280"> | <img src="docs/screenshots/sesamedvr-onvif.jpg" alt="SesameDVR ONVIF devices" width="280"> |
+| <img src="docs/screenshots/sesamedvr-streams.jpg" alt="SesameDVR live HLS video from the main entrance with the archive timeline" width="280"> | <img src="docs/screenshots/sesamedvr-monitoring.jpg" alt="SesameDVR stream reception, recording and server load over the last hour" width="280"> | <img src="docs/screenshots/sesamedvr-onvif.jpg" alt="SesameDVR ONVIF device management" width="280"> |
 
-### SesamePortal: Desktop
+### SesamePortal on desktop
 
-| Dashboard | Mosaic | Map | Player |
+| Dashboard | Camera list | Map | Player |
 | --- | --- | --- | --- |
-| <img src="docs/screenshots/sesameportal-desktop-dashboard.jpg" alt="SesamePortal desktop dashboard" width="220"> | <img src="docs/screenshots/sesameportal-desktop-mosaic.jpg" alt="SesamePortal desktop mosaic" width="220"> | <img src="docs/screenshots/sesameportal-desktop-map.jpg" alt="SesamePortal desktop map" width="220"> | <img src="docs/screenshots/sesameportal-desktop-player.jpg" alt="SesamePortal desktop player" width="220"> |
+| <img src="docs/screenshots/sesameportal-desktop-dashboard.jpg" alt="DVR status and synchronization of four cameras" width="220"> | <img src="docs/screenshots/sesameportal-desktop-mosaic.jpg" alt="Four camera previews in a two-by-two grid" width="220"> | <img src="docs/screenshots/sesameportal-desktop-map.jpg" alt="Main entrance preview and camera fields of view on a fictional map" width="220"> | <img src="docs/screenshots/sesameportal-desktop-player.jpg" alt="Main entrance live HLS video and event timeline" width="220"> |
 
-### SesamePortal: Mobile
+### SesamePortal on mobile
 
-| Mosaic | Map | Player |
+| Camera list | Map | Player |
 | --- | --- | --- |
-| <img src="docs/screenshots/sesameportal-mobile-mosaic.jpg" alt="SesamePortal mobile mosaic" width="180"> | <img src="docs/screenshots/sesameportal-mobile-map.jpg" alt="SesamePortal mobile map" width="180"> | <img src="docs/screenshots/sesameportal-mobile-player.jpg" alt="SesamePortal mobile player" width="180"> |
+| <img src="docs/screenshots/sesameportal-mobile-mosaic.jpg" alt="Parking and main entrance camera cards on a phone" width="180"> | <img src="docs/screenshots/sesameportal-mobile-map.jpg" alt="Main entrance camera on a fictional map on a phone" width="180"> | <img src="docs/screenshots/sesameportal-mobile-player.jpg" alt="Live video from the main entrance on a phone" width="180"> |
 
 ## Production Install
 
@@ -330,21 +318,3 @@ signing secrets.
 
 For RBT playback authorization, configuration, Redis rotation and the shared
 registration API contract, see [RBT authbackend integration (RU)](docs/rbt-authbackend.ru.md).
-
-## Code Structure
-
-`app/Portal.php` remains the shared bootstrap for the web application, CLI and
-tests. Runtime classes live in individual files; `App` composes resource API,
-page, Auth Backend, UI and support modules. See [PHP module architecture](docs/ARCHITECTURE.md)
-for ownership boundaries and release requirements.
-
-## Checks
-
-```bash
-find app -name '*.php' -exec php -l {} \;
-php tests/module_bootstrap.php
-php tests/camera_settings.php
-bash -n scripts/install.sh
-tests/http_smoke.sh
-bash tests/release_smoke.sh
-```

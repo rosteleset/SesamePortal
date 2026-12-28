@@ -31,24 +31,19 @@ The guide is intended for server administrators and system operators.
 
 ## Purpose of Sesame DVR
 
-Sesame DVR is a server-side video recording and viewing system for IP cameras.
-The server accepts RTSP/URL streams, records an archive to disk, serves live
-video, archive HLS playlists, previews, MP4 exports, and provides an
-administrator web interface.
+SesameDVR connects to cameras over RTSP or HTTP, receives UDP multicast
+and HLS playlists, and accepts RTMP, SRT or RTSP publishers.
+It can also display a JPEG or play a video file in a loop.
 
-Its primary tasks are:
+Administrators can add cameras in the web interface, set retention periods
+and distribute recordings across disks using SingleVolume or MultiVolume.
+Live viewing options include the embedded player, HLS and WebRTC/WHEP.
+Multiple renditions can share an adaptive HLS playlist.
 
-- connecting RTSP cameras, push streams, static JPEG sources, and other video
-  sources;
-- recording an archive with a configurable retention period;
-- live viewing through the embedded player, HLS, and WebRTC/WHEP;
-- archive playback on a timeline;
-- exporting archive fragments as MP4;
-- collecting ONVIF motion events;
-- monitoring streams, the server, disks, clients, and logs;
-- managing storage in SingleVolume and MultiVolume modes;
-- updating the protected edition without leaving source code on a customer
-  server.
+Find recordings by date and time or by ONVIF motion event. Export selected
+intervals to MP4. Use the monitoring panel to check streams, disks,
+viewer connections and logs. Check recording status and back up your data
+before an update. [Illustrated backup instructions in Russian](user-manual/index.html#dvr-backup).
 
 ## Server Requirements
 
@@ -192,26 +187,27 @@ A stream represents a camera or another video source. Its primary fields are:
 - `Source type` - `direct` for RTSP/HTTP, including HLS with fMP4 segments,
   `udp_multicast` for multicast MPEG-TS, `udp_multicast_passthrough` for
   multicast without re-encoding, `hls_passthrough` for HLS with MPEG-TS
-  segments, `push` for RTMP/SRT, `image` for JPEG or `video_file` for looped
+  segments, `push` for RTMP, SRT or RTSP publishing, `image` for JPEG or `video_file` for looped
   MP4/WebM. Both multicast modes accept `udp://` for raw TS and `rtp://` for
   MPEG-TS in RTP packets.
 - `Source` - the source address or path. For `direct`, this is an RTSP/HTTP URL,
   for example `rtsp://user:password@10.0.0.10:554/stream1`. For
   `udp_multicast`, use a URL such as
   `udp://@239.10.10.10:5000?localaddr=192.168.0.1&overrun_nonfatal=1&fifo_size=5000000`.
-  For `push`, this is the logical ingest endpoint. For `image`, this is the path
-  to the uploaded JPEG in `dvrRoot/static-sources`; a version query may be
-  appended after upload so a running stream restarts when the file changes.
+  For `push`, this is the ingest endpoint. For `image` and `video_file`, upload
+  the file in the web interface. Replacing the file restarts the stream.
 - `JPEG file` - the file uploaded by the web UI for `sourceType=image`.
-  `ffmpeg_nif` turns it into a static H.264/fMP4 video stream for live HLS,
+  SesameDVR turns it into a static H.264/fMP4 video stream for live HLS,
   WHEP/WebRTC, previews, and the embedded player.
-- `Record archive` - enables long-term storage of stream segments. When
-  disabled, the server keeps only the minimal live buffer required for live
-  playback and immediately removes older segments for this stream from storage
-  and the catalog. Archive recording is disabled by default for JPEG sources,
-  but the live buffer still keeps the latest `liveWindow` fMP4 segments so HLS
-  players can start without waiting for several playlist updates.
-- `Retention` - archive retention period. It can be a number of days or a string
+- **Write archive** enables long-term recording. Turning it off leaves live
+  playback available and hides the recording history. Local retention cleanup
+  skips this stream until you turn recording back on. Export important clips
+  to MP4 first. JPEG and looped video sources do not support long-term recording.
+- **Start on demand** is available for `direct` and `udp_multicast` sources with
+  recording disabled. An authorized HLS, LL-HLS or WebRTC viewer starts
+  reception. It stops 60 seconds after the last viewer leaves. Preview
+  requests do not start reception.
+- **Archive retention** sets the recording period. It can be a number of days or a string
   such as `7d`, `6h`, or `180m`. A string is preserved in the configuration and
   displayed exactly as entered; a numeric value is interpreted as days for
   compatibility with older configurations.
@@ -223,11 +219,7 @@ A stream represents a camera or another video source. Its primary fields are:
 - `Enabled` - the stream is enabled in the configuration and must start when
   the service starts.
 
-In the protected edition, the producer is not selected per stream. The global
-default `ffmpeg_nif` producer is used and writes self-initializing fMP4 segments
-directly to the selected storage volume. The external `ffmpeg` producer is only
-available in unprotected/development builds and is rejected by the protected
-runtime.
+The protected edition selects the ingest method automatically.
 
 ### DVR-Side Stream Failover
 
@@ -289,9 +281,8 @@ To configure it in the UI:
 3. Upload a JPEG in the `JPEG file` field.
 4. Save and enable the stream.
 
-The server stores the file in `dvrRoot/static-sources` and uses it as input for
-`ffmpeg_nif`. Uploading the JPEG again changes the source version and restarts
-the stream so viewers receive the updated image.
+To change the image, upload a new JPEG. The stream restarts and viewers see
+the new image.
 
 ### UDP Multicast Source
 
@@ -318,10 +309,9 @@ Agent reads it over RTSP/ONVIF and publishes media to Sesame DVR over
 SRT/MPEG-TS. An external publisher can also use SRT if it sends MPEG-TS and
 provides the correct stream ID.
 
-Sesame DVR runs a shared SRT acceptor/router on one public UDP port and routes
-incoming streams using `streamid=sesame:stream=<streamName>`. A separate public
-port is not required for every camera. The agent normally receives an SRT caller
-URL in a control command, for example:
+All SRT streams share a single public UDP port. Set the stream name in
+`streamid=sesame:stream=<streamName>`. SesameAgent normally receives the URL
+from the DVR automatically. The example below uses `caller` mode.
 
 ```text
 srt://dvr.example.com:10080?mode=caller&transtype=live&pkt_size=1316&streamid=sesame%3Astream%3Dgate
@@ -330,7 +320,7 @@ srt://dvr.example.com:10080?mode=caller&transtype=live&pkt_size=1316&streamid=se
 Primary Sesame DVR SRT settings:
 
 - `SESAME_DVR_SRT_PUBLISH_HOST` - the public host included in caller URLs;
-- `SESAME_DVR_SRT_BIND_HOST` - the router bind host, `0.0.0.0` by default;
+- `SESAME_DVR_SRT_BIND_HOST` - the address to listen on, `0.0.0.0` by default;
 - `SESAME_DVR_SRT_BASE_PORT` - the shared public UDP port, `10080` by default;
 - `SESAME_DVR_SRT_LATENCY_MS` - SRT latency, `120` by default;
 - `SESAME_DVR_SRT_PASSPHRASE` - an optional shared passphrase for protecting
@@ -352,8 +342,10 @@ In `authBackend` mode, the DVR looks for the URL on the stream, then the
 template, then the server. To check HLS segment tokens, enable
 `segmentTokenAuthEnabled` on the server and verify nginx `auth_request` support.
 `authBackendCacheTtlSeconds` controls the lifetime of cached approvals
-(default 60 seconds). For session-bound WebRTC and RTSP connections, revoking
-access ends playback at the next permission check.
+(default 60 seconds). The player may still have buffered video after an
+operator signs out of Portal. For session-bound WebRTC or RTSP, the DVR
+closes the connection if the next check denies access. The player may try
+another playback method.
 
 ### Transcoding and MPEG-TS Output
 
@@ -372,17 +364,23 @@ is unencrypted. Archive recording is optional.
 
 ### Stream Actions
 
-- `Save` - write changes to the configuration.
-- `Start` - start the runtime without changing `enabled` in the configuration.
-- `Stop` - stop the runtime without changing `enabled` in the configuration.
-- `Restart` - restart the selected stream runtime.
-- `Enable` - enable the stream in the configuration and start it.
-- `Disable` - disable the stream in the configuration and stop it.
-- `Delete` - remove the stream from the configuration. Archive data on disk is
-  not deleted automatically when the stream is removed.
+- **Save** updates stream settings.
+- **Start** and **Stop** control reception without changing `enabled`.
+- **Restart** reconnects to the source.
+- **On** and **Off** save the stream state across DVR restarts.
+- **Delete** removes the stream configuration. The second checkbox also
+  requests permanent removal of archive data. Local cleanup runs in the
+  background. For an S3 archive, the stream remains disabled in the list
+  until cleanup finishes. Keep the bucket accessible throughout the operation.
 
-The left panel supports selecting several streams and applying bulk actions:
-`Start`, `Stop`, `Enable`, `Disable`, and `Delete`.
+**Before a bulk action**, click **Clear**, select the streams and check
+the count. Changing the filter preserves previous selections. The confirmation
+dialog lists up to 12 names. Use smaller batches to verify every name.
+The archive deletion option applies to every selected stream.
+
+In on-demand mode, **Start** keeps the stream running without viewers and
+**Stop** prevents viewers from starting it. **On** restores automatic
+startup on the next viewer request.
 
 ### Stream Status
 
@@ -431,23 +429,17 @@ speed. This reduces visible restarts during long archive sessions, especially
 at `8x` and `16x`. Browsers with native HLS do not use this mode automatically
 and continue to use a normal VOD playlist.
 
-The motion mode button enables archive playback only for intervals where ONVIF
-reports `motion=true`. The player builds a dedicated HLS playlist from motion
-events, adds margins around each event, and skips intervals without motion
-without reloading the video source. The playback indicator remains on the real
-archive timeline: when HLS skips an event-free gap, the indicator jumps to the
-next archive interval as well.
+Use motion mode to play intervals where ONVIF reports `motion=true`, including
+a short period before and after each event. The player skips gaps between
+events. The timeline shows the actual recording time.
 
-If `Record timelapse` is enabled for the stream, a `Timelapse` mode appears next
-to the regular archive. The server stores raw timelapse frames as staging data,
-packages them into HLS/fMP4 chunks in the background, and serves a materialized
-manifest at `/<camera>/timelapse.m3u8`. With `start=...&end=...`, the playlist
-is limited to that real archive window. The player displays the accelerated
-media duration separately, while the timeline and seeking remain tied to real
-archive time. `Frames per hour` controls capture frequency, retention uses the
-`d`/`h`/`m` format, and `Playback FPS` sets the resulting HLS playback speed.
+Enable `Record timelapse` in the stream settings. Select `Timelapse` next to
+the regular archive and use the timeline to seek by recording time. The player
+displays the playback position and duration of the accelerated video separately.
+`Frames per hour` controls capture frequency and `Playback FPS` sets playback
+speed. Enter the retention period in `d`/`h`/`m` format.
 
-When `Record archive` is disabled, the embedded player is live-only. It does not
+When `Write archive` is disabled, the embedded player is live-only. It does not
 show `Archive`, draw an archive timeline, or offer MP4 export even if the URL is
 opened with `dvr=true`.
 
@@ -491,14 +483,60 @@ Possible reasons for archive gaps include:
 
 ### MP4 Export
 
-Select an interval in the player and click Download. Up to one hour produces
-one MP4. The player splits longer intervals at clock-hour boundaries. Download
-individual parts or all files. If footage is missing or unreadable, the DVR
-logs the number of skipped segments. The MP4 can be shorter than the interval.
+For a specific event, use **↔** and allow extra time on both sides.
+Use **Tab** to focus a handle. The left and right arrow keys move the
+handle by 30 seconds. Hold **Shift** to move it by five minutes.
+Without a selection, **↓** requests up to 15 minutes from the end of
+the last recording range on the timeline.
 
-To identify exported copies, enable the camera watermark in Portal. Compatible
-versions of Portal and the DVR embed the viewer's login in the exported archive
-or timelapse MP4.
+For regular recordings the player downloads up to one hour as a single
+MP4. It splits longer intervals at clock-hour boundaries in the browser's
+time zone. After **Download all**, compare the browser's completed files
+with the list of parts. Each new MP4 request through Auth Backend needs a
+separate export approval.
+
+Check the first and last frames of the event and listen to the audio.
+An export starting inside a segment can begin early and miss the end of
+the event even when the file duration matches the request. Recording gaps
+can shorten an export. In the DVR logs, look for `MP4 export skipped segments`.
+The warning gives the requested UTC interval and the number of missing or
+damaged segments. A period with no recording may produce no warning.
+
+In **Timelapse** mode, **↓** requests the entire loaded timelapse as one file.
+Switch to the regular archive to select an individual event.
+
+To identify exported copies, enable watermarking for the camera in Portal.
+When Portal authorizes the export, compatible DVRs embed the viewer's login
+in the archive or timelapse MP4. Open the downloaded file in a separate
+player to check the mark. Portal logs `archive.download` when it authorizes
+a regular archive request, even if the transfer fails. Timelapse exports
+do not produce this event. See the [illustrated example in Russian](user-manual/index.html#export-watermark).
+
+### Encrypted recordings
+
+With server-side encryption, add the recipient's public key in the stream's
+access settings and save. To share older recordings, select the new recipient
+and ask a current key holder with access to those dates to grant access.
+
+If the DVR has already recorded footage for the new recipient, granting access
+to older recordings may fail. Check an older date with the new recipient's key
+before removing the previous recipient. Saving a removal can leave access to
+older recordings in place. Before deleting key envelopes permanently, check
+[access with another key](user-manual/index.html#archive-recipients).
+
+When the DVR encrypts recordings, standard WebRTC live video in Portal may
+start without an archive key. Select **Archive** in the player menu to test
+playback. [Check playback and MP4 export as the operator (in Russian)](user-manual/index.html#protected-portal).
+
+In the player, select the PKCS#8 PEM private key file. Server-side HLS
+decryption requires consent to send the relevant content keys temporarily.
+MP4 export requires permission on the DVR. Starting a download sends the
+necessary content keys without a separate consent prompt. Protect the file
+because it plays without the archive key. Timelapse is unavailable.
+
+On a shared workstation, click the key icon and select **Forget key**.
+Close other video tabs and sign out of Portal.
+[Illustrated instructions in Russian](user-manual/index.html#encrypted-playback).
 
 ### Preview
 
@@ -555,8 +593,8 @@ Channel 1 is the default. For supported multichannel recorders, select the
 [channel number](sesame-dvr-api.ru.md#dahua-auto-register) and create a
 separate stream for each input.
 
-The Tantos TSi-E2FP IPEYE RC1 agent has been tested in an emulator. Installation
-on a physical camera remains unverified.
+For firmware with a built-in agent, check the [list of compatible cameras](user-manual/camera-compatibility.ru.md)
+(in Russian) and confirm support for your hardware revision with the supplier.
 
 ### Connecting SesameAgent
 
@@ -580,7 +618,7 @@ API example](sesame-dvr-api.ru.md#sesameagent-v2) in Russian.
 The `Clients` section displays:
 
 - a summary of active playback client users and the licensed limit;
-- active WebRTC sessions from the native WHEP registry;
+- active WebRTC sessions;
 - recent HLS clients based on playlist and segment requests.
 
 This helps identify who is currently watching cameras and contributing to
@@ -643,8 +681,8 @@ tokens in `Settings -> Global config`:
 `disabled` turns metric delivery off completely and makes `GET /metrics`
 return `404`. `none` leaves the endpoint open without authentication.
 
-Raw secrets are not stored in `config.json`; only hash fields remain after
-saving. Leaving the token or password input empty preserves the stored secret.
+The DVR does not display saved metrics tokens or passwords. Leave these fields
+blank to keep the current values.
 
 Example Prometheus scrape configuration with a Bearer token:
 
@@ -730,10 +768,17 @@ check archive access through public nginx.
 
 ## Archive Storage
 
-Sesame DVR supports two storage modes:
+Sesame DVR offers two local disk modes.
 
 - `SingleVolume` - one archive root;
 - `MultiVolume` - multiple storage volumes.
+
+On builds with experimental S3 support, select the S3 volume explicitly in
+each stream’s archive settings. Automatic disk placement excludes S3.
+Choose direct recording or buffer video on a local disk before upload.
+Back up local indexes and any encryption keys. The bucket alone is insufficient
+for recovery. Check uploads in **Monitoring → Storage → S3**.
+[Illustrated S3 setup in Russian](user-manual/index.html#s3-archive).
 
 A legacy configuration without a `storage` block automatically operates as
 `SingleVolume` with the `default` volume whose root is `dvrRoot`.
@@ -741,6 +786,27 @@ A legacy configuration without a `storage` block automatically operates as
 Under Settings → Storage → Indexes and Events, set an SSD directory for
 new streams and volumes. Start a separate metadata move for existing objects.
 Camera recording continues during the move. Video stays on the archive disk.
+
+### Grouping archive segments
+
+To reduce file count, open the stream's archive settings and enable **Group segments
+in one file** for a stream that records to disk. Set **Target file duration, min** to
+1–60 minutes. The default is 5 minutes. Each completed segment is available
+before the file closes. HLS and LL-HLS URLs stay the same. Check live playback
+and a new archive interval. [Stream and template examples in Russian](user-manual/index.html#archive-packs).
+
+Back up the indexes together with the video. Turning off grouping leaves
+existing files in their original format.
+
+### Keeping motion events longer
+
+Enable event retention in the stream's archive settings or its template.
+This requires motion events and a licence that supports event retention.
+The event retention period extends continuous recording retention. With
+`14d` of continuous video and `7d` of extra retention, motion clips can remain
+available for up to 21 days. A storage quota can shorten that period.
+For ONVIF, keep the event history for at least 21 days in this example.
+[Event retention examples in Russian](user-manual/index.html#events).
 
 ### Checking Recording After Switching Volumes
 
@@ -795,31 +861,26 @@ offline and makes it unavailable for reading and writing.
 
 ### Volume Actions
 
-- `Edit` - load the volume into the edit form.
-- `Check` - audit the catalog without writing changes.
-- `Disable` - take the volume offline as an archive source and disable writing.
-- `Enable` - return the volume online. Recording must then be enabled separately
-  with `Enable writing`.
-- `Disable writing` - keep the volume readable but prevent new recordings. If a
-  segment writer is active, the UI waits for the segment to finish.
-- `Enable writing` - allow new recordings on the volume.
-- `Rebuild catalog` - rescan the volume and rebuild indexes and catalog data
-  from segment files.
-- `Delete` - remove the volume from the configuration only. Data on disk is not
-  deleted.
+- **Edit** opens the volume settings.
+- **Audit** inspects the catalog without modifying it.
+- **Disable** takes the volume offline for reading and writing. To resume,
+  click **Enable**, then **Enable writes**.
+- **Disable writes** keeps recordings readable. Wait for active writes to
+  finish. Retention rules still apply.
+- **Rebuild catalog** changes indexes. Back them up first. Video files alone
+  cannot restore lost indexes for packed segments.
+- **Delete** removes the volume from the configuration and leaves its files on disk.
 
 ### Orphan Archives
 
-`Settings` includes an `Orphan archives` section. It finds archive, preview, and
-service files that no longer belong to configured streams.
+Open **Settings → Storage → Orphan archives** and click **Calculate size**.
+DVR checks local data from removed streams, stale service files and empty
+directories belonging to configured cameras. This scan leaves the data intact.
 
-Available actions:
-
-- `Calculate size` - run a safe scan without deleting anything;
-- `Delete archives and previews` - remove the discovered orphan data.
-
-Before deletion, make sure the affected cameras were not removed from the
-configuration temporarily and the archive is not needed for recovery.
+**Delete archives and previews** scans accessible local volumes again. If a
+stream was added back under the same name, its archive is excluded from the
+removed streams. Cleanup applies to all eligible entries. Before confirming,
+check that the camera list is complete and back up any material you need.
 
 ## Global Settings
 
@@ -827,9 +888,7 @@ configuration temporarily and the archive is not needed for recovery.
 
 - `Interface language` - UI language;
 - `DVR root` - archive root for legacy or SingleVolume mode;
-- `Ingest producer` - global default producer. A protected installation must
-  continue to use `ffmpeg_nif`; external `ffmpeg` is intended only for
-  unprotected/development builds and is rejected by the protected runtime;
+- `Ingest producer` — keep the default in the protected edition.
 - `Segment duration` - archive segment duration, 4 seconds by default;
 - `Live window` - number of live segments in the HLS window;
 - `External WHEP base URL` - external base URL used for WHEP `Location` when
@@ -889,7 +948,6 @@ sudo sesame-dvr-license status
 sudo sesame-dvr-license status --json
 sudo sesame-dvr-license renew
 sudo sesame-dvr-license fingerprint
-sudo sesame-dvr-license fingerprint --raw
 ```
 
 ### Update and Repair
@@ -1001,16 +1059,18 @@ check the pre-filled form, and then save the device.
 6. Select `camera_segment` to distribute each camera's segments across disks,
    or `camera` to assign cameras to disks.
 7. Click `Save storage`.
-8. Run `Check` or `Rebuild catalog` for migrated data.
+8. Run `Audit` for migrated data. Back up the indexes before any catalog rebuild.
 9. Confirm that new segments are written to the expected volumes.
 
 ### Remove a Volume from the Write Set
 
 1. Open `Settings → Storage → Storage volumes`.
-2. Click `Disable writing` for the volume.
+2. Click `Disable writes` for the volume.
 3. Wait for active writes to finish.
 4. Confirm that new segments are being written to other writable volumes.
-5. The volume can then be disconnected, serviced, or copied.
+5. Before disconnecting a disk, check whether DVR still uses it for indexes,
+   events or S3 buffering. Keep it online while those dependencies remain.
+   Disable the volume and unmount the file system before disconnecting it.
 
 ### Update the Server
 
@@ -1081,7 +1141,7 @@ sudo sesame-dvr-storage smoke
 sudo journalctl -u sesame-dvr -n 200 --no-pager
 ```
 
-Run `Check` or `Rebuild catalog` for the affected volume in the UI.
+Run `Audit` for the affected volume. Review the findings and back up the indexes before any catalog rebuild.
 
 ### WebRTC Does Not Work
 
@@ -1162,17 +1222,14 @@ sudo sesame-dvr-repair
 
 ### A Disk Is Full
 
-Check:
+Check free space in **Monitoring → Storage → Disks**. Compare these readings
+with the thresholds in **Settings → Storage → Storage volumes**. When a disk
+reaches its limit, the DVR excludes it from new recordings. Make sure other
+volumes can accept recordings.
 
-- `Settings → Storage → Storage volumes`;
-- `Monitoring -> Storage`;
-- camera retention values;
-- orphan archives;
-- whether the cleaner is disabled;
-- whether an offline volume has pending retention cleanup.
-
-When a volume is full, the writer excludes it from new recordings. After space
-is freed, it may be necessary to run `Check` or `Rebuild catalog`.
+Check camera retention settings, automatic cleanup and the deletion queue.
+For S3 streams, [inspect the local buffer](user-manual/index.html#s3-archive).
+After freeing space, play a recent recording to confirm recovery.
 
 ## HTTP Endpoints for Integrations
 
@@ -1207,7 +1264,7 @@ the visible timeline range, avoiding a full scan of ONVIF history.
 
 `/<camera>/recording_status.json` returns Flussonic-compatible archive ranges.
 The `from` and `duration` fields in every range are integer Unix seconds. For a
-stream where `Record archive` is disabled, the endpoint returns an empty range
+stream where `Write archive` is disabled, the endpoint returns an empty range
 list and `archiveEnabled=false`.
 
 `/<camera>/timeline_ranges.json` is used by the embedded player for the archive
@@ -1228,13 +1285,9 @@ to real archive time. The embedded player uses these endpoints for motion-event
 playback: video proceeds continuously through motion segments while the UI
 timeline remains tied to the actual archive time.
 
-`/<camera>/timelapse.m3u8` returns HLS VOD from materialized timelapse chunks
-when timelapse recording is enabled. Providing `start=...&end=...` limits the
-playlist to that real archive window. The playback path reads the materialized
-manifest; background tasks build chunks and update the manifest while
-timelapse is recorded. Files are stored under
-`timelapse/<camera>/YYYY/MM/DD/HH/` on the storage volume and are cleaned up
-according to the separate timelapse retention setting.
+When timelapse recording is enabled, `/<camera>/timelapse.m3u8` returns an HLS
+VOD playlist for the entire available period. Use `start` and `end` to limit
+the playlist by recording time. Timelapse has its own retention setting.
 
 For the administrative `GET /api/onvif/devices/:id/events` API, `page` and
 `pageSize` or `before` and `after` load the event list in chunks.
@@ -1263,8 +1316,7 @@ seven outputs. `PUT` with `disabled=true` stops the stream and keeps its
 settings. `DELETE /streamer/api/v3/streams/<name>` stops the stream and
 removes its configuration. Both operations preserve the archive.
 
-`stats.bytes_in` in the compatibility API comes from the native ingest input
-byte counter. The value becomes `0` if the stream is stopped or no input packets
+`stats.bytes_in` reports incoming traffic in bytes. The value becomes `0` if the stream is stopped or no input packets
 arrived during the last 30 seconds. The filter
 `stats.alive=false&stats.running=true&stats.bytes_in=0` therefore finds running
 streams without current camera input traffic. The cumulative counter for the
