@@ -12,6 +12,12 @@ final class Auth
     private const COOKIE_LIFETIME = 400 * 86400;
     public static ?string $denial = null;
 
+    public static function passwordLongEnough(string $password): bool
+    {
+        // Count UTF-8 code points, including line breaks, as in OpenAPI minLength.
+        return preg_match('/\A.{6}/us', $password) === 1;
+    }
+
     public static function start(): void
     {
         if (session_status() !== PHP_SESSION_ACTIVE) {

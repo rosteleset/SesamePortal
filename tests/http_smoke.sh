@@ -7,6 +7,7 @@ php "$ROOT/tests/floor_plans.php"
 php "$ROOT/tests/auth_backend.php"
 php "$ROOT/tests/portal_sessions.php"
 python3 "$ROOT/tests/call_login.py"
+python3 "$ROOT/tests/api_accounts.py"
 php "$ROOT/tests/camera_settings.php"
 STATE_DIR="$(mktemp -d)"
 PORT="${SESAME_PORTAL_TEST_PORT:-18089}"
@@ -1466,8 +1467,9 @@ printf "%s" "$api_group_cameras" | grep -q '"Smoke Cam"'
 assert_member_ids() {
   php -r '
     $members = json_decode(stream_get_contents(STDIN), true, 512, JSON_THROW_ON_ERROR);
+    if ($argv[3] !== "") $members = $members[$argv[3]];
     exit(($members[$argv[1]] ?? null) === json_decode($argv[2], true) ? 0 : 1);
-  ' "$1" "$2"
+  ' "$1" "$2" "${3:-}"
 }
 reject_group_members() {
   local status
@@ -1481,16 +1483,22 @@ reject_group_members() {
 for resource in users cameras; do
   members_url="http://127.0.0.1:$PORT/api/portal/v1/groups/$api_group_id/$resource"
   ids_key="${resource%s}Ids"
-  for method in PUT PATCH; do
+  for method in PUT PATCH POST DELETE; do
     reject_group_members "$method" ''
     reject_group_members "$method" '{"typo":[2]}'
     reject_group_members "$method" '{}' 400 invalid_json
     reject_group_members "$method" "{\"$ids_key\":[],\"ids\":[2]}"
-    for value in null '""' '{}' '{"0":2}' '[0]' '[true]' '[1.5]' '[2,"bad"]' '[1,99999]'; do
+    for value in null '""' '{}' '{"0":2}' '[0]' '[true]' '[1.5]' '[2,"bad"]' '[1,null]' '[1,{}]'; do
       reject_group_members "$method" "{\"$ids_key\":$value}"
     done
+    if [[ "$method" != DELETE ]]; then
+      reject_group_members "$method" "{\"$ids_key\":[1,99999]}"
+    fi
     curl -fsS -b "$COOKIE_JAR" "$members_url" | assert_member_ids "$ids_key" '[1]'
   done
+  # Removing an absent link is idempotent.
+  curl -fsS -b "$COOKIE_JAR" -X DELETE -H 'Content-Type: application/json' \
+    -d '{"ids":[99999]}' "$members_url" | assert_member_ids "$ids_key" '[1]'
   # Only an explicit empty list clears membership. Both alternative keys still work.
   reject_group_members POST '{"ids":[]}'
   reject_group_members DELETE '{"ids":[]}'
@@ -1498,6 +1506,34 @@ for resource in users cameras; do
     -d '{"ids":[]}' "$members_url" | assert_member_ids "$ids_key" '[]'
   curl -fsS -b "$COOKIE_JAR" -X PUT -H 'Content-Type: application/json' \
     -d "{\"${resource%s}_ids\":[1]}" "$members_url" | assert_member_ids "$ids_key" '[1]'
+done
+# Editing either end of the relationship must reject the entire invalid list.
+for resource in users cameras; do
+  members_url="http://127.0.0.1:$PORT/api/portal/v1/$resource"
+  if [[ "$resource" == users ]]; then
+    reject_group_members POST '{"login":"invalid-membership","password":"example","groupIds":{}}'
+  else
+    reject_group_members POST '{"displayName":"Invalid membership","dvrControlMode":"read_only","groupIds":{}}'
+  fi
+  members_url="$members_url/1"
+  key="${resource%s}"
+  original="$(curl -fsS -b "$COOKIE_JAR" "$members_url" | php -r '
+    $row = json_decode(stream_get_contents(STDIN), true, 512, JSON_THROW_ON_ERROR)[$argv[1]];
+    echo json_encode($row["groupIds"]);
+  ' "$key")"
+  [[ "$original" != '[]' ]]
+  for method in PUT PATCH; do
+    reject_group_members "$method" '{"groupIds":[],"group_ids":[1]}'
+    for value in null '""' '{}' '{"0":1}' '[0]' '[true]' '[1.5]' '[1,"bad"]' '[1,{}]' '[1,99999]'; do
+      reject_group_members "$method" "{\"groupIds\":$value}"
+    done
+    curl -fsS -b "$COOKIE_JAR" -X "$method" -H 'Content-Type: application/json' \
+      -d '{"skipSync":true}' "$members_url" | assert_member_ids groupIds "$original" "$key"
+  done
+  curl -fsS -b "$COOKIE_JAR" -X PATCH -H 'Content-Type: application/json' \
+    -d '{"groupIds":[],"skipSync":true}' "$members_url" | assert_member_ids groupIds '[]' "$key"
+  curl -fsS -b "$COOKIE_JAR" -X PUT -H 'Content-Type: application/json' \
+    -d "{\"group_ids\":$original,\"skipSync\":true}" "$members_url" | assert_member_ids groupIds "$original" "$key"
 done
 # A failed audit write must roll back even an explicitly requested clear.
 members_url="http://127.0.0.1:$PORT/api/portal/v1/groups/$api_group_id/cameras"

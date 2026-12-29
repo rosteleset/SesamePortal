@@ -2002,6 +2002,8 @@ paths:
           $ref: '#/components/responses/HTTP404'
         '400':
           $ref: '#/components/responses/HTTP400'
+        '409':
+          $ref: '#/components/responses/HTTP409'
         '422':
           $ref: '#/components/responses/HTTP422'
   /api/portal/v1/groups/{id}/users:
@@ -2932,6 +2934,8 @@ components:
         eventArchiveRetentionEnabled:
           type: boolean
         eventArchiveMaxDuration:
+          deprecated: true
+          description: Поле сохранено для совместимости. DVR не ограничивает суммарную длительность записей событий. Для ограничения по сроку и объёму используйте eventArchiveMaxAge и eventArchiveMaxBytes.
           anyOf:
           - type: string
           - type: 'null'
@@ -3043,6 +3047,7 @@ components:
         dvrStreamName:
           type: string
         serverId:
+          description: ID зарегистрированного сервера. Для неизвестного ID Portal возвращает 422 validation_failed с полем error.field, равным serverId.
           anyOf:
           - type: integer
             minimum: 1
@@ -3050,6 +3055,7 @@ components:
         serverSelection:
           $ref: '#/components/schemas/CameraServerSelection'
         groupIds:
+          description: Массив положительных ID. При ошибке Portal отклоняет весь запрос.
           type: array
           items:
             type: integer
@@ -3082,6 +3088,8 @@ components:
         eventArchiveRetentionEnabled:
           type: boolean
         eventArchiveMaxDuration:
+          deprecated: true
+          description: Поле сохранено для совместимости. DVR не ограничивает суммарную длительность записей событий. Для ограничения по сроку и объёму используйте eventArchiveMaxAge и eventArchiveMaxBytes.
           anyOf:
           - type: string
           - type: 'null'
@@ -3145,6 +3153,7 @@ components:
           $ref: '#/components/schemas/DvrControlMode'
           description: Для managed нужен адрес источника. Режим read_only связывает камеру с существующим потоком.
         serverId:
+          description: ID зарегистрированного сервера. Для неизвестного ID Portal возвращает 422 validation_failed с полем error.field, равным serverId.
           anyOf:
           - type: integer
             minimum: 1
@@ -3154,6 +3163,7 @@ components:
         sourceUrl:
           type: string
         groupIds:
+          description: Передайте полный список положительных ID. Пропустите поле, чтобы сохранить связи. Пустой массив снимает все связи этого типа. Неверный ID отклоняет весь запрос.
           type: array
           items:
             type: integer
@@ -3186,6 +3196,8 @@ components:
         eventArchiveRetentionEnabled:
           type: boolean
         eventArchiveMaxDuration:
+          deprecated: true
+          description: Поле сохранено для совместимости. DVR не ограничивает суммарную длительность записей событий. Для ограничения по сроку и объёму используйте eventArchiveMaxAge и eventArchiveMaxBytes.
           anyOf:
           - type: string
           - type: 'null'
@@ -3350,6 +3362,7 @@ components:
         ptzAllowed:
           type: boolean
         groupIds:
+          description: Массив положительных ID. При ошибке Portal отклоняет весь запрос.
           type: array
           items:
             type: integer
@@ -3369,6 +3382,8 @@ components:
           type: string
         password:
           type: string
+          minLength: 6
+          description: Не менее 6 символов Unicode.
           format: password
           writeOnly: true
       required:
@@ -3393,6 +3408,7 @@ components:
         ptzAllowed:
           type: boolean
         groupIds:
+          description: Передайте полный список положительных ID. Пропустите поле, чтобы сохранить связи. Пустой массив снимает все связи этого типа. Неверный ID отклоняет весь запрос.
           type: array
           items:
             type: integer
@@ -3412,6 +3428,10 @@ components:
           type: string
         password:
           type: string
+          not:
+            minLength: 1
+            maxLength: 5
+          description: Не менее 6 символов Unicode. Пустая строка или пропуск поля сохраняет текущий пароль.
           format: password
           writeOnly: true
     NewGroup:
@@ -3430,12 +3450,14 @@ components:
         blocked:
           type: boolean
         userIds:
+          description: Массив положительных ID. При ошибке Portal отклоняет весь запрос.
           type: array
           items:
             type: integer
             minimum: 1
           uniqueItems: true
         cameraIds:
+          description: Массив положительных ID. При ошибке Portal отклоняет весь запрос.
           type: array
           items:
             type: integer
@@ -3463,12 +3485,14 @@ components:
         blocked:
           type: boolean
         userIds:
+          description: Передайте полный список положительных ID. Пропустите поле, чтобы сохранить связи. Пустой массив снимает все связи этого типа. Неверный ID отклоняет весь запрос.
           type: array
           items:
             type: integer
             minimum: 1
           uniqueItems: true
         cameraIds:
+          description: Передайте полный список положительных ID. Пропустите поле, чтобы сохранить связи. Пустой массив снимает все связи этого типа. Неверный ID отклоняет весь запрос.
           type: array
           items:
             type: integer
@@ -3660,6 +3684,7 @@ components:
           type: string
           description: Для archive.download строка содержит camera_id, stream, начало интервала from в секундах Unix и длительность duration в секундах.
         actorUserId:
+          description: ID пользователя, выполнившего действие. При изменениях через статический токен указывается его владелец.
           anyOf:
           - type: integer
             minimum: 1

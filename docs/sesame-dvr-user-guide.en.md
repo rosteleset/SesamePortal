@@ -406,7 +406,7 @@ Under `Streams`, select a camera and open the `HLS` tab.
 Use the embedded player to watch live or recorded video.
 
 - Select a time on the timeline or jump to an ONVIF event marker. Zoom in or out to adjust the time scale.
-- To review footage quickly, play only intervals with motion or select timelapse if it is enabled for the stream.
+- To review footage quickly, use motion playback or select timelapse if it is enabled for the stream.
 - To save a clip, select an interval and download the recording as MP4.
 
 By default, archive HLS in the embedded player remains a finite VOD playlist to
@@ -425,8 +425,8 @@ at `8x` and `16x`. Browsers with native HLS do not use this mode automatically
 and continue to use a normal VOD playlist.
 
 Use motion mode to play intervals where ONVIF reports `motion=true`, including
-a short period before and after each event. The player skips gaps between
-events. The timeline shows the actual recording time.
+a short period before and after each event. Playback skips long gaps.
+Short pauses between events can remain. The timeline shows the actual recording time.
 
 Enable `Record timelapse` in the stream settings. Select `Timelapse` next to
 the regular archive and use the timeline to seek by recording time. The player
@@ -1238,12 +1238,12 @@ Primary playback endpoints:
 ```text
 GET /<camera>/embed.html
 GET /<camera>/live.m3u8
-GET /<camera>/dvr.m3u8?start=<unix>&end=<unix>
-GET /<camera>/dvr.m3u8?start=<unix>&end=<unix>&sliding=1
-GET /<camera>/motion_dvr.m3u8?start=<unix>&end=<unix>
-GET /<camera>/motion_dvr_map.json?start=<unix>&end=<unix>
+GET /<camera>/dvr.m3u8?start=2026-06-01T08:00:00Z&end=2026-06-01T08:10:00Z
+GET /<camera>/dvr.m3u8?start=2026-06-01T08:00:00Z&end=2026-06-01T08:10:00Z&sliding=1
+GET /<camera>/motion_dvr.m3u8?start=2026-06-01T08:00:00Z&end=2026-06-01T08:10:00Z
+GET /<camera>/motion_dvr_map.json?start=2026-06-01T08:00:00Z&end=2026-06-01T08:10:00Z
 GET /<camera>/timelapse.m3u8
-GET /<camera>/timelapse.m3u8?start=<unix>&end=<unix>
+GET /<camera>/timelapse.m3u8?start=2026-06-01T08:00:00Z&end=2026-06-01T08:10:00Z
 GET /<camera>/recording_status.json
 GET /<camera>/timeline_ranges.json
 GET /<camera>/motion_events.json
@@ -1271,16 +1271,16 @@ large scale. For live-only streams, it returns an empty range list and
 `archiveEnabled=false`. External integrations should continue to use
 `recording_status.json`.
 
-A regular `/<camera>/dvr.m3u8?start=...&end=...` request returns a finite VOD
-playlist. A growing archive playlist is enabled only explicitly with
-`sliding=1` or the `archive_playlist=sliding` embedded-player parameter. Older
-integrations without these parameters retain their existing behavior.
+Use ISO 8601 dates and times with a time zone for `start` and `end`.
+The examples above cover June 1, 2026 from 08:00 to 08:10 UTC.
+By default, `/<camera>/dvr.m3u8` returns a finite VOD playlist. For a growing
+playlist, pass `sliding=1` or use `archive_playlist=sliding` in the embedded player.
 
-`/<camera>/motion_dvr.m3u8?start=...&end=...` returns archive HLS only for
-`motion=true` intervals, while `/<camera>/motion_dvr_map.json` maps media time
-to real archive time. The embedded player uses these endpoints for motion-event
-playback: video proceeds continuously through motion segments while the UI
-timeline remains tied to the actual archive time.
+The `/<camera>/motion_dvr.m3u8` playlist includes a little footage before
+and after motion. Nearby events may play as one clip including a short pause.
+In `/<camera>/motion_dvr_map.json`, `windows` lists the selected intervals
+and `segments` maps playback positions to the recording times of available
+footage. For the event times themselves, use `motion_events.json`.
 
 When timelapse recording is enabled, `/<camera>/timelapse.m3u8` returns an HLS
 VOD playlist for the entire available period. Use `start` and `end` to limit

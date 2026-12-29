@@ -22,7 +22,7 @@ trait UsersApi
                 return;
             }
             if ($method === 'POST') {
-                self::apiSaveUser(0, self::apiInput(), $actor);
+                self::apiSaveUser(0, self::apiInput(preserveNestedObjects: true), $actor);
                 return;
             }
         }
@@ -39,12 +39,12 @@ trait UsersApi
                 return;
             }
             if ($method === 'PATCH' || $method === 'PUT') {
-                self::apiSaveUser($id, self::apiInput(), $actor);
+                self::apiSaveUser($id, self::apiInput(preserveNestedObjects: true), $actor);
                 return;
             }
             if ($method === 'DELETE') {
                 DB::pdo()->prepare('DELETE FROM users WHERE id = ?')->execute([$id]);
-                Audit::log('user.delete', 'user_id=' . $id);
+                Audit::logForUser($actor['id'], 'user.delete', 'user_id=' . $id);
                 self::apiJson(['ok' => true]);
                 return;
             }
@@ -78,7 +78,7 @@ trait UsersApi
         }
 
         $login = trim((string)($input['login'] ?? ($current['login'] ?? '')));
-        $password = (string)($input['password'] ?? '');
+        $password = $input['password'] ?? '';
         $role = ($input['role'] ?? ($current['role'] ?? 'user')) === 'admin' ? 'admin' : 'user';
         $blocked = self::apiBlockedValue($input, $current);
         $maxSessions = PortalSessions::limit(array_key_exists('maxSessions', $input) ? $input['maxSessions'] : ($current['max_sessions'] ?? 0));
@@ -106,7 +106,7 @@ trait UsersApi
             self::apiError(422, 'validation_failed', 'login is required');
             return;
         }
-        if ($id === 0 && strlen($password) < 6) {
+        if (($id === 0 || $password !== '') && (!is_string($password) || !Auth::passwordLongEnough($password))) {
             self::apiError(422, 'validation_failed', 'password must be at least 6 characters');
             return;
         }
@@ -115,11 +115,9 @@ trait UsersApi
             self::apiUserLoginExists($existing);
             return;
         }
-        if (array_key_exists('groupIds', $input) || array_key_exists('group_ids', $input)) {
-            $groupIds = self::apiIntArray($input['groupIds'] ?? $input['group_ids'] ?? []);
+        $groupIds = self::apiMembershipIds($input, 'groupIds', 'group_ids');
+        if ($groupIds !== null) {
             self::apiValidateExistingIds('groupIds', 'portal_groups', $groupIds);
-        } else {
-            $groupIds = null;
         }
 
         $beforeGroupIds = $id > 0 ? self::linkedIds('user_groups', 'user_id', $id, 'group_id') : [];
@@ -128,13 +126,6 @@ trait UsersApi
         try {
             if ($id > 0) {
                 if ($password !== '') {
-                    if (strlen($password) < 6) {
-                        if ($pdo->inTransaction()) {
-                            $pdo->rollBack();
-                        }
-                        self::apiError(422, 'validation_failed', 'password must be at least 6 characters');
-                        return;
-                    }
                     $pdo->prepare('UPDATE users SET login=?, password_hash=?, role=?, blocked=?, hide_archive=?, skip_mp4_watermark=?, ptz_allowed=?, playback_ip_ranges=?, max_sessions=?, admin_comment=? WHERE id=?')
                         ->execute([$login, password_hash($password, PASSWORD_DEFAULT), $role, $blocked, $hideArchive, $skipMp4Watermark, $ptzAllowed, $ipRanges, $maxSessions, $adminComment, $id]);
                 } else {

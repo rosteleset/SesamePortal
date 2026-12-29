@@ -8,7 +8,7 @@ trait ServersApi
 {
     private static function apiServers(array $parts): void
     {
-        self::apiRequireAdmin();
+        $actorId = (int)self::apiRequireAdmin()['id'];
         $method = self::apiMethod();
         $id = isset($parts[1]) ? (int)$parts[1] : 0;
 
@@ -19,7 +19,7 @@ trait ServersApi
                 return;
             }
             if ($method === 'POST') {
-                self::apiSaveServer(0, self::apiInput());
+                self::apiSaveServer(0, self::apiInput(), $actorId);
                 return;
             }
         }
@@ -34,12 +34,12 @@ trait ServersApi
                 return;
             }
             if ($method === 'PATCH' || $method === 'PUT') {
-                self::apiSaveServer($id, self::apiInput());
+                self::apiSaveServer($id, self::apiInput(), $actorId);
                 return;
             }
             if ($method === 'DELETE') {
                 DB::pdo()->prepare('DELETE FROM dvr_servers WHERE id=?')->execute([$id]);
-                Audit::log('server.delete', 'server_id=' . $id);
+                Audit::logForUser($actorId, 'server.delete', 'server_id=' . $id);
                 self::apiJson(['ok' => true]);
                 return;
             }
@@ -57,7 +57,7 @@ trait ServersApi
         self::apiError(404, 'not_found', 'Unknown servers endpoint');
     }
 
-    private static function apiSaveServer(int $id, array $input): void
+    private static function apiSaveServer(int $id, array $input, int $actorId): void
     {
         $current = $id > 0 ? Repo::server($id) : null;
         if ($id > 0 && !$current) {
@@ -87,7 +87,7 @@ trait ServersApi
                 ->execute([$name, $baseUrl, $enc, $blocked, Util::now()]);
             $id = DB::lastInsertId('dvr_servers');
         }
-        Audit::log('server.save', $name);
+        Audit::logForUser($actorId, 'server.save', $name);
         self::apiJson(['server' => self::apiServerRow(Repo::server($id), true)], $current ? 200 : 201);
     }
 

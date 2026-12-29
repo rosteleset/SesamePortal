@@ -1249,26 +1249,18 @@ paths:
         name: start
         required: true
         schema:
-          anyOf:
-          - type: integer
-            format: int64
-            minimum: 0
-          - type: string
-            format: date-time
-        description: Секунды Unix или ISO 8601 с часовым поясом
-        example: 1780300800
+          type: string
+          format: date-time
+        description: Дата и время ISO 8601 с часовым поясом. Z обозначает UTC.
+        example: '2026-06-01T08:00:00Z'
       - in: query
         name: end
         required: false
         schema:
-          anyOf:
-          - type: integer
-            format: int64
-            minimum: 0
-          - type: string
-            format: date-time
-        description: Секунды Unix или ISO 8601 с часовым поясом
-        example: 1780301400
+          type: string
+          format: date-time
+        description: Дата и время ISO 8601 с часовым поясом. Z обозначает UTC.
+        example: '2026-06-01T08:10:00Z'
       - in: query
         name: sliding
         required: false
@@ -1313,26 +1305,18 @@ paths:
         name: start
         required: true
         schema:
-          anyOf:
-          - type: integer
-            format: int64
-            minimum: 0
-          - type: string
-            format: date-time
-        description: Секунды Unix или ISO 8601 с часовым поясом
-        example: 1780300800
+          type: string
+          format: date-time
+        description: Дата и время ISO 8601 с часовым поясом. Z обозначает UTC.
+        example: '2026-06-01T08:00:00Z'
       - in: query
         name: end
         required: false
         schema:
-          anyOf:
-          - type: integer
-            format: int64
-            minimum: 0
-          - type: string
-            format: date-time
-        description: Секунды Unix или ISO 8601 с часовым поясом
-        example: 1780301400
+          type: string
+          format: date-time
+        description: Дата и время ISO 8601 с часовым поясом. Z обозначает UTC.
+        example: '2026-06-01T08:10:00Z'
       - in: query
         name: sliding
         required: false
@@ -1377,26 +1361,18 @@ paths:
         name: start
         required: true
         schema:
-          anyOf:
-          - type: integer
-            format: int64
-            minimum: 0
-          - type: string
-            format: date-time
-        description: Секунды Unix или ISO 8601 с часовым поясом
-        example: 1780300800
+          type: string
+          format: date-time
+        description: Дата и время ISO 8601 с часовым поясом. Z обозначает UTC.
+        example: '2026-06-01T08:00:00Z'
       - in: query
         name: end
         required: false
         schema:
-          anyOf:
-          - type: integer
-            format: int64
-            minimum: 0
-          - type: string
-            format: date-time
-        description: Секунды Unix или ISO 8601 с часовым поясом
-        example: 1780301400
+          type: string
+          format: date-time
+        description: Дата и время ISO 8601 с часовым поясом. Z обозначает UTC.
+        example: '2026-06-01T08:10:00Z'
       - in: query
         name: sliding
         required: false
@@ -1691,6 +1667,7 @@ paths:
       security:
       - Viewer: []
       - {}
+      description: Длинные паузы пропускаются. Короткие паузы между близкими событиями могут остаться.
       parameters:
       - in: path
         name: name
@@ -1703,26 +1680,18 @@ paths:
         name: start
         required: true
         schema:
-          anyOf:
-          - type: integer
-            format: int64
-            minimum: 0
-          - type: string
-            format: date-time
-        description: Секунды Unix или ISO 8601 с часовым поясом
-        example: 1780300800
+          type: string
+          format: date-time
+        description: Дата и время ISO 8601 с часовым поясом. Z обозначает UTC.
+        example: '2026-06-01T08:00:00Z'
       - in: query
         name: end
         required: true
         schema:
-          anyOf:
-          - type: integer
-            format: int64
-            minimum: 0
-          - type: string
-            format: date-time
-        description: Секунды Unix или ISO 8601 с часовым поясом
-        example: 1780301400
+          type: string
+          format: date-time
+        description: Дата и время ISO 8601 с часовым поясом. Z обозначает UTC.
+        example: '2026-06-01T08:10:00Z'
       responses:
         '200':
           description: Запрос выполнен
@@ -1747,6 +1716,7 @@ paths:
       security:
       - Viewer: []
       - {}
+      description: Передайте те же start и end, что и для motion_dvr.m3u8. Для времени самих событий используйте motion_events.json.
       parameters:
       - in: path
         name: name
@@ -1759,26 +1729,18 @@ paths:
         name: start
         required: true
         schema:
-          anyOf:
-          - type: integer
-            format: int64
-            minimum: 0
-          - type: string
-            format: date-time
-        description: Секунды Unix или ISO 8601 с часовым поясом
-        example: 1780300800
+          type: string
+          format: date-time
+        description: Дата и время ISO 8601 с часовым поясом. Z обозначает UTC.
+        example: '2026-06-01T08:00:00Z'
       - in: query
         name: end
         required: true
         schema:
-          anyOf:
-          - type: integer
-            format: int64
-            minimum: 0
-          - type: string
-            format: date-time
-        description: Секунды Unix или ISO 8601 с часовым поясом
-        example: 1780301400
+          type: string
+          format: date-time
+        description: Дата и время ISO 8601 с часовым поясом. Z обозначает UTC.
+        example: '2026-06-01T08:10:00Z'
       responses:
         '200':
           description: Запрос выполнен
@@ -1793,8 +1755,22 @@ paths:
                     type: number
                   mediaDuration:
                     type: number
+                  windows:
+                    type: array
+                    description: Интервалы отбора в секундах Unix. Интервал может не содержать записи.
+                    items:
+                      type: object
+                      properties:
+                        from:
+                          type: number
+                        to:
+                          type: number
+                      required:
+                      - from
+                      - to
                   segments:
                     type: array
+                    description: Доступные фрагменты и соответствие времени плеера времени в архиве. Список пуст, если видео нет.
                     items:
                       type: object
                       properties:
@@ -1916,26 +1892,18 @@ paths:
         name: start
         required: false
         schema:
-          anyOf:
-          - type: integer
-            format: int64
-            minimum: 0
-          - type: string
-            format: date-time
-        description: Секунды Unix или ISO 8601 с часовым поясом
-        example: 1780300800
+          type: string
+          format: date-time
+        description: Дата и время ISO 8601 с часовым поясом. Z обозначает UTC.
+        example: '2026-06-01T08:00:00Z'
       - in: query
         name: end
         required: false
         schema:
-          anyOf:
-          - type: integer
-            format: int64
-            minimum: 0
-          - type: string
-            format: date-time
-        description: Секунды Unix или ISO 8601 с часовым поясом
-        example: 1780301400
+          type: string
+          format: date-time
+        description: Дата и время ISO 8601 с часовым поясом. Z обозначает UTC.
+        example: '2026-06-01T09:00:00Z'
       responses:
         '200':
           description: Запрос выполнен
@@ -8585,6 +8553,8 @@ components:
             minimum: 0
           - type: 'null'
         eventArchiveMaxDuration:
+          deprecated: true
+          description: Поле сохранено для совместимости. DVR не ограничивает суммарную длительность записей событий. Для ограничения по сроку и объёму используйте eventArchiveMaxAge и eventArchiveMaxBytes.
           anyOf:
           - type: integer
             minimum: 0
@@ -8719,6 +8689,7 @@ components:
           type: boolean
         push:
           type: object
+          description: При обновлении источника push можно передать только изменённые поля. Для RTSP нужен внешний отправитель.
           properties:
             publisherKind:
               type: string
@@ -8733,7 +8704,28 @@ components:
               - rtsp
             streamName:
               type: string
+              pattern: '^[A-Za-z0-9_.:-]+$'
               description: Укажите имя потока DVR.
+            path:
+              type: string
+              description: Путь публикации RTSP. При создании по умолчанию совпадает со streamName.
+            authMode:
+              type: string
+              enum:
+              - none
+              - staticCredentials
+              - authBackend
+              description: Авторизация отправителя RTSP. При включении staticCredentials задайте username и password.
+            username:
+              type: string
+              pattern: '^[^:]+$'
+              description: Логин RTSP для staticCredentials, до 128 байт. Двоеточие недопустимо.
+            password:
+              type: string
+              minLength: 1
+              format: password
+              writeOnly: true
+              description: Пароль RTSP для staticCredentials, до 256 байт. Пропустите поле, чтобы сохранить текущий пароль.
         fallbackSources:
           type: array
           items:
@@ -8798,6 +8790,8 @@ components:
             minimum: 0
           - type: 'null'
         eventArchiveMaxDuration:
+          deprecated: true
+          description: Поле сохранено для совместимости. DVR не ограничивает суммарную длительность записей событий. Для ограничения по сроку и объёму используйте eventArchiveMaxAge и eventArchiveMaxBytes.
           anyOf:
           - type: integer
             minimum: 0
@@ -8932,6 +8926,9 @@ components:
           type: boolean
         push:
           type: object
+          description: Для RTSP нужен внешний отправитель (external). По умолчанию для RTSP действует режим none.
+          required:
+          - streamName
           properties:
             publisherKind:
               type: string
@@ -8946,7 +8943,58 @@ components:
               - rtsp
             streamName:
               type: string
+              pattern: '^[A-Za-z0-9_.:-]+$'
               description: Укажите имя потока DVR.
+            path:
+              type: string
+              description: Путь публикации RTSP. При создании по умолчанию совпадает со streamName.
+            authMode:
+              type: string
+              enum:
+              - none
+              - staticCredentials
+              - authBackend
+              description: Авторизация отправителя RTSP. При включении staticCredentials задайте username и password.
+            username:
+              type: string
+              pattern: '^[^:]+$'
+              description: Логин RTSP для staticCredentials, до 128 байт. Двоеточие недопустимо.
+            password:
+              type: string
+              minLength: 1
+              format: password
+              writeOnly: true
+              description: Пароль RTSP для staticCredentials, до 256 байт.
+          if:
+            required:
+            - transport
+            properties:
+              transport:
+                const: rtsp
+          then:
+            properties:
+              publisherKind:
+                const: external
+            if:
+              required:
+              - authMode
+              properties:
+                authMode:
+                  const: staticCredentials
+            then:
+              required:
+              - username
+              - password
+            else:
+              properties:
+                username: false
+                password: false
+          else:
+            properties:
+              path: false
+              authMode: false
+              username: false
+              password: false
         fallbackSources:
           type: array
           items:
@@ -8980,6 +9028,15 @@ components:
           type: boolean
       required:
       - name
+      if:
+        required:
+        - sourceType
+        properties:
+          sourceType:
+            const: push
+      then:
+        required:
+        - push
     StreamDeletion:
       type: object
       properties:
@@ -9023,6 +9080,27 @@ components:
           type: object
           additionalProperties: true
           properties:
+            videoTimestampFpsOverride:
+              anyOf:
+              - type: number
+                exclusiveMinimum: 0
+                maximum: 240
+              - type: 'null'
+              description: Частота кадров для расчёта временных меток видео, кадр/с.
+            directArchiveVideoTimelineRepairMode:
+              anyOf:
+              - type: string
+                enum:
+                - auto
+                - always
+                - 'off'
+              - type: 'null'
+              description: Коррекция временных меток видео в архиве. Значение null использует настройку DVR.
+            ingestProducer:
+              anyOf:
+              - type: string
+              - type: 'null'
+              description: Если DVR вернул это поле, сохраните его значение при обновлении шаблона.
             videoTranscode:
               $ref: '#/components/schemas/VideoTranscode'
         revision:
@@ -9036,6 +9114,8 @@ components:
       properties:
         settings:
           type: object
+          description: PUT полностью заменяет объект settings. Передайте все полученные от DVR параметры, которые нужно сохранить.
+          additionalProperties: true
           properties:
             archiveEnabled:
               type: boolean
@@ -9064,6 +9144,8 @@ components:
                 minimum: 0
               - type: 'null'
             eventArchiveMaxDuration:
+              deprecated: true
+              description: Поле сохранено для совместимости. DVR не ограничивает суммарную длительность записей событий. Для ограничения по сроку и объёму используйте eventArchiveMaxAge и eventArchiveMaxBytes.
               anyOf:
               - type: integer
                 minimum: 0
@@ -9157,6 +9239,27 @@ components:
               minimum: -30
               maximum: 30
               description: Ненулевое усиление требует совместимого источника и режима aac или add_aac.
+            videoTimestampFpsOverride:
+              anyOf:
+              - type: number
+                exclusiveMinimum: 0
+                maximum: 240
+              - type: 'null'
+              description: Частота кадров для расчёта временных меток видео, кадр/с.
+            directArchiveVideoTimelineRepairMode:
+              anyOf:
+              - type: string
+                enum:
+                - auto
+                - always
+                - 'off'
+              - type: 'null'
+              description: Коррекция временных меток видео в архиве. Значение null использует настройку DVR.
+            ingestProducer:
+              anyOf:
+              - type: string
+              - type: 'null'
+              description: Если DVR вернул это поле, сохраните его значение при обновлении шаблона.
             videoTranscode:
               $ref: '#/components/schemas/VideoTranscode'
             rtspTransport:

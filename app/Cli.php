@@ -42,7 +42,7 @@ final class Cli
         if ($command === 'create-admin') {
             $login = $argv[2] ?? '';
             $password = $argv[3] ?? '';
-            if ($login === '' || strlen($password) < 6) {
+            if ($login === '' || !Auth::passwordLongEnough($password)) {
                 fwrite(STDERR, "usage: php bin/portal create-admin <login> <password-min-6>\n");
                 exit(2);
             }

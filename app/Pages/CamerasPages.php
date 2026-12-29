@@ -140,7 +140,8 @@ trait CamerasPages
                         Util::checkbox('webrtc_fast_start'),
                         Util::checkbox('event_archive_retention_enabled'),
                         $maxBytes,
-                        self::cameraOptionalString(Util::post('event_archive_max_duration')),
+                        // Keep the legacy value during form edits. DVR retention uses age and size.
+                        ($baseline ?? $current)['event_archive_max_duration'] ?? null,
                         self::cameraOptionalString(Util::post('event_archive_max_age')),
                         Util::checkbox('timelapse_enabled'),
                         self::cameraPositiveInt(Util::post('timelapse_frames_per_hour', 60), 60),
@@ -306,8 +307,7 @@ trait CamerasPages
             echo '<label class="check"><input type="checkbox" name="webrtc_fast_start" ' . (!empty($form['webrtc_fast_start']) ? 'checked' : '') . '> ' . self::t('cameras.webrtcFastStart', 'WebRTC FastStart') . '</label>';
             echo '<label class="check"><input type="checkbox" name="event_archive_retention_enabled" data-dvr-toggle="event-archive" ' . ($eventArchiveEnabled ? 'checked' : '') . '> ' . self::t('cameras.eventArchiveRetentionEnabled', 'Сохранять архив по событиям') . '</label>';
             echo '<div class="camera-dvr-dependent" data-dvr-dependent="event-archive"' . ($eventArchiveEnabled ? '' : ' hidden') . '>';
-            echo '<div class="form-row"><label>' . self::t('cameras.eventArchiveMaxMb', 'Лимит размера архива событий, MB') . '<input name="event_archive_max_mb" type="number" min="0" step="0.01" value="' . Util::h(self::eventArchiveBytesToMegabytesInput($form['event_archive_max_bytes'] ?? null)) . '"></label><label>' . self::t('cameras.eventArchiveMaxDuration', 'Максимальная длительность архива событий') . '<input name="event_archive_max_duration" value="' . Util::h($form['event_archive_max_duration'] ?? '') . '" placeholder="6h"></label></div>';
-            echo '<label>' . self::t('cameras.eventArchiveMaxAge', 'Срок хранения архива событий') . '<input name="event_archive_max_age" value="' . Util::h($form['event_archive_max_age'] ?? '') . '" placeholder="30d"></label>';
+            echo '<div class="form-row"><label>' . self::t('cameras.eventArchiveMaxMb', 'Лимит размера архива событий, MB') . '<input name="event_archive_max_mb" type="number" min="0" step="0.01" value="' . Util::h(self::eventArchiveBytesToMegabytesInput($form['event_archive_max_bytes'] ?? null)) . '"></label><label>' . self::t('cameras.eventArchiveMaxAge', 'Срок хранения архива событий') . '<input name="event_archive_max_age" value="' . Util::h($form['event_archive_max_age'] ?? '') . '" placeholder="30d"></label></div>';
             echo '</div>';
             echo '<label class="check"><input type="checkbox" name="timelapse_enabled" data-dvr-toggle="timelapse" ' . ($timelapseEnabled ? 'checked' : '') . '> ' . self::t('cameras.timelapseEnabled', 'Писать timelapse') . '</label>';
             echo '<div class="camera-dvr-dependent" data-dvr-dependent="timelapse"' . ($timelapseEnabled ? '' : ' hidden') . '>';

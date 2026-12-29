@@ -2002,6 +2002,8 @@ paths:
           $ref: '#/components/responses/HTTP404'
         '400':
           $ref: '#/components/responses/HTTP400'
+        '409':
+          $ref: '#/components/responses/HTTP409'
         '422':
           $ref: '#/components/responses/HTTP422'
   /api/portal/v1/groups/{id}/users:
@@ -2931,6 +2933,8 @@ components:
         eventArchiveRetentionEnabled:
           type: boolean
         eventArchiveMaxDuration:
+          deprecated: true
+          description: Retained for compatibility. The DVR does not limit total event footage duration. Use eventArchiveMaxAge for retention and eventArchiveMaxBytes for size.
           anyOf:
           - type: string
           - type: 'null'
@@ -3042,6 +3046,7 @@ components:
         dvrStreamName:
           type: string
         serverId:
+          description: ID of a registered server. For an unknown ID, Portal returns 422 validation_failed with error.field set to serverId.
           anyOf:
           - type: integer
             minimum: 1
@@ -3049,6 +3054,7 @@ components:
         serverSelection:
           $ref: '#/components/schemas/CameraServerSelection'
         groupIds:
+          description: Array of positive IDs. An invalid ID causes Portal to reject the whole request.
           type: array
           items:
             type: integer
@@ -3081,6 +3087,8 @@ components:
         eventArchiveRetentionEnabled:
           type: boolean
         eventArchiveMaxDuration:
+          deprecated: true
+          description: Retained for compatibility. The DVR does not limit total event footage duration. Use eventArchiveMaxAge for retention and eventArchiveMaxBytes for size.
           anyOf:
           - type: string
           - type: 'null'
@@ -3144,6 +3152,7 @@ components:
           $ref: '#/components/schemas/DvrControlMode'
           description: A managed camera needs a source URL. Read-only mode links an existing stream.
         serverId:
+          description: ID of a registered server. For an unknown ID, Portal returns 422 validation_failed with error.field set to serverId.
           anyOf:
           - type: integer
             minimum: 1
@@ -3153,6 +3162,7 @@ components:
         sourceUrl:
           type: string
         groupIds:
+          description: Send the full list of positive IDs. Omit the field to keep current assignments. An empty array removes all assignments of this type. An invalid ID causes Portal to reject the whole request.
           type: array
           items:
             type: integer
@@ -3185,6 +3195,8 @@ components:
         eventArchiveRetentionEnabled:
           type: boolean
         eventArchiveMaxDuration:
+          deprecated: true
+          description: Retained for compatibility. The DVR does not limit total event footage duration. Use eventArchiveMaxAge for retention and eventArchiveMaxBytes for size.
           anyOf:
           - type: string
           - type: 'null'
@@ -3349,6 +3361,7 @@ components:
         ptzAllowed:
           type: boolean
         groupIds:
+          description: Array of positive IDs. An invalid ID causes Portal to reject the whole request.
           type: array
           items:
             type: integer
@@ -3368,6 +3381,8 @@ components:
           type: string
         password:
           type: string
+          minLength: 6
+          description: At least 6 Unicode characters.
           format: password
           writeOnly: true
       required:
@@ -3392,6 +3407,7 @@ components:
         ptzAllowed:
           type: boolean
         groupIds:
+          description: Send the full list of positive IDs. Omit the field to keep current assignments. An empty array removes all assignments of this type. An invalid ID causes Portal to reject the whole request.
           type: array
           items:
             type: integer
@@ -3411,6 +3427,10 @@ components:
           type: string
         password:
           type: string
+          not:
+            minLength: 1
+            maxLength: 5
+          description: At least 6 Unicode characters. Omit the field or send an empty string to keep the current password.
           format: password
           writeOnly: true
     NewGroup:
@@ -3429,12 +3449,14 @@ components:
         blocked:
           type: boolean
         userIds:
+          description: Array of positive IDs. An invalid ID causes Portal to reject the whole request.
           type: array
           items:
             type: integer
             minimum: 1
           uniqueItems: true
         cameraIds:
+          description: Array of positive IDs. An invalid ID causes Portal to reject the whole request.
           type: array
           items:
             type: integer
@@ -3462,12 +3484,14 @@ components:
         blocked:
           type: boolean
         userIds:
+          description: Send the full list of positive IDs. Omit the field to keep current assignments. An empty array removes all assignments of this type. An invalid ID causes Portal to reject the whole request.
           type: array
           items:
             type: integer
             minimum: 1
           uniqueItems: true
         cameraIds:
+          description: Send the full list of positive IDs. Omit the field to keep current assignments. An empty array removes all assignments of this type. An invalid ID causes Portal to reject the whole request.
           type: array
           items:
             type: integer
@@ -3659,6 +3683,7 @@ components:
           type: string
           description: For archive.download, this string contains camera_id, stream, from (start in Unix seconds) and duration (seconds).
         actorUserId:
+          description: ID of the user who performed the action. Changes made with a static API token are attributed to its owner.
           anyOf:
           - type: integer
             minimum: 1

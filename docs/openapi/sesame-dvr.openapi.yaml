@@ -1249,26 +1249,18 @@ paths:
         name: start
         required: true
         schema:
-          anyOf:
-          - type: integer
-            format: int64
-            minimum: 0
-          - type: string
-            format: date-time
-        description: Unix seconds or ISO 8601 with a time zone
-        example: 1780300800
+          type: string
+          format: date-time
+        description: ISO 8601 date and time with a time zone. Z denotes UTC.
+        example: '2026-06-01T08:00:00Z'
       - in: query
         name: end
         required: false
         schema:
-          anyOf:
-          - type: integer
-            format: int64
-            minimum: 0
-          - type: string
-            format: date-time
-        description: Unix seconds or ISO 8601 with a time zone
-        example: 1780301400
+          type: string
+          format: date-time
+        description: ISO 8601 date and time with a time zone. Z denotes UTC.
+        example: '2026-06-01T08:10:00Z'
       - in: query
         name: sliding
         required: false
@@ -1313,26 +1305,18 @@ paths:
         name: start
         required: true
         schema:
-          anyOf:
-          - type: integer
-            format: int64
-            minimum: 0
-          - type: string
-            format: date-time
-        description: Unix seconds or ISO 8601 with a time zone
-        example: 1780300800
+          type: string
+          format: date-time
+        description: ISO 8601 date and time with a time zone. Z denotes UTC.
+        example: '2026-06-01T08:00:00Z'
       - in: query
         name: end
         required: false
         schema:
-          anyOf:
-          - type: integer
-            format: int64
-            minimum: 0
-          - type: string
-            format: date-time
-        description: Unix seconds or ISO 8601 with a time zone
-        example: 1780301400
+          type: string
+          format: date-time
+        description: ISO 8601 date and time with a time zone. Z denotes UTC.
+        example: '2026-06-01T08:10:00Z'
       - in: query
         name: sliding
         required: false
@@ -1377,26 +1361,18 @@ paths:
         name: start
         required: true
         schema:
-          anyOf:
-          - type: integer
-            format: int64
-            minimum: 0
-          - type: string
-            format: date-time
-        description: Unix seconds or ISO 8601 with a time zone
-        example: 1780300800
+          type: string
+          format: date-time
+        description: ISO 8601 date and time with a time zone. Z denotes UTC.
+        example: '2026-06-01T08:00:00Z'
       - in: query
         name: end
         required: false
         schema:
-          anyOf:
-          - type: integer
-            format: int64
-            minimum: 0
-          - type: string
-            format: date-time
-        description: Unix seconds or ISO 8601 with a time zone
-        example: 1780301400
+          type: string
+          format: date-time
+        description: ISO 8601 date and time with a time zone. Z denotes UTC.
+        example: '2026-06-01T08:10:00Z'
       - in: query
         name: sliding
         required: false
@@ -1691,6 +1667,7 @@ paths:
       security:
       - Viewer: []
       - {}
+      description: Long gaps are skipped. Short pauses between nearby events may remain.
       parameters:
       - in: path
         name: name
@@ -1703,26 +1680,18 @@ paths:
         name: start
         required: true
         schema:
-          anyOf:
-          - type: integer
-            format: int64
-            minimum: 0
-          - type: string
-            format: date-time
-        description: Unix seconds or ISO 8601 with a time zone
-        example: 1780300800
+          type: string
+          format: date-time
+        description: ISO 8601 date and time with a time zone. Z denotes UTC.
+        example: '2026-06-01T08:00:00Z'
       - in: query
         name: end
         required: true
         schema:
-          anyOf:
-          - type: integer
-            format: int64
-            minimum: 0
-          - type: string
-            format: date-time
-        description: Unix seconds or ISO 8601 with a time zone
-        example: 1780301400
+          type: string
+          format: date-time
+        description: ISO 8601 date and time with a time zone. Z denotes UTC.
+        example: '2026-06-01T08:10:00Z'
       responses:
         '200':
           description: Success
@@ -1747,6 +1716,7 @@ paths:
       security:
       - Viewer: []
       - {}
+      description: Use the same start and end as for motion_dvr.m3u8. For event times, use motion_events.json.
       parameters:
       - in: path
         name: name
@@ -1759,26 +1729,18 @@ paths:
         name: start
         required: true
         schema:
-          anyOf:
-          - type: integer
-            format: int64
-            minimum: 0
-          - type: string
-            format: date-time
-        description: Unix seconds or ISO 8601 with a time zone
-        example: 1780300800
+          type: string
+          format: date-time
+        description: ISO 8601 date and time with a time zone. Z denotes UTC.
+        example: '2026-06-01T08:00:00Z'
       - in: query
         name: end
         required: true
         schema:
-          anyOf:
-          - type: integer
-            format: int64
-            minimum: 0
-          - type: string
-            format: date-time
-        description: Unix seconds or ISO 8601 with a time zone
-        example: 1780301400
+          type: string
+          format: date-time
+        description: ISO 8601 date and time with a time zone. Z denotes UTC.
+        example: '2026-06-01T08:10:00Z'
       responses:
         '200':
           description: Success
@@ -1793,8 +1755,22 @@ paths:
                     type: number
                   mediaDuration:
                     type: number
+                  windows:
+                    type: array
+                    description: Selection windows in Unix seconds. A window may contain no recordings.
+                    items:
+                      type: object
+                      properties:
+                        from:
+                          type: number
+                        to:
+                          type: number
+                      required:
+                      - from
+                      - to
                   segments:
                     type: array
+                    description: Available segments mapping player positions to recording times. Empty if no video is available.
                     items:
                       type: object
                       properties:
@@ -1916,26 +1892,18 @@ paths:
         name: start
         required: false
         schema:
-          anyOf:
-          - type: integer
-            format: int64
-            minimum: 0
-          - type: string
-            format: date-time
-        description: Unix seconds or ISO 8601 with a time zone
-        example: 1780300800
+          type: string
+          format: date-time
+        description: ISO 8601 date and time with a time zone. Z denotes UTC.
+        example: '2026-06-01T08:00:00Z'
       - in: query
         name: end
         required: false
         schema:
-          anyOf:
-          - type: integer
-            format: int64
-            minimum: 0
-          - type: string
-            format: date-time
-        description: Unix seconds or ISO 8601 with a time zone
-        example: 1780301400
+          type: string
+          format: date-time
+        description: ISO 8601 date and time with a time zone. Z denotes UTC.
+        example: '2026-06-01T09:00:00Z'
       responses:
         '200':
           description: Success
@@ -8576,6 +8544,8 @@ components:
             minimum: 0
           - type: 'null'
         eventArchiveMaxDuration:
+          deprecated: true
+          description: Retained for compatibility. The DVR does not limit total event footage duration. Use eventArchiveMaxAge for retention and eventArchiveMaxBytes for size.
           anyOf:
           - type: integer
             minimum: 0
@@ -8710,6 +8680,7 @@ components:
           type: boolean
         push:
           type: object
+          description: When updating a push source, omit unchanged fields. RTSP requires an external publisher.
           properties:
             publisherKind:
               type: string
@@ -8724,7 +8695,28 @@ components:
               - rtsp
             streamName:
               type: string
+              pattern: '^[A-Za-z0-9_.:-]+$'
               description: Match the DVR stream name.
+            path:
+              type: string
+              description: RTSP publishing path. Defaults to streamName on creation.
+            authMode:
+              type: string
+              enum:
+              - none
+              - staticCredentials
+              - authBackend
+              description: RTSP publisher authorization. For staticCredentials, set both username and password when enabling it.
+            username:
+              type: string
+              pattern: '^[^:]+$'
+              description: RTSP username for staticCredentials, up to 128 bytes. Colons are not allowed.
+            password:
+              type: string
+              minLength: 1
+              format: password
+              writeOnly: true
+              description: RTSP password for staticCredentials, up to 256 bytes. Omit to keep the current password.
         fallbackSources:
           type: array
           items:
@@ -8789,6 +8781,8 @@ components:
             minimum: 0
           - type: 'null'
         eventArchiveMaxDuration:
+          deprecated: true
+          description: Retained for compatibility. The DVR does not limit total event footage duration. Use eventArchiveMaxAge for retention and eventArchiveMaxBytes for size.
           anyOf:
           - type: integer
             minimum: 0
@@ -8923,6 +8917,9 @@ components:
           type: boolean
         push:
           type: object
+          description: RTSP requires an external publisher. The default RTSP authorization mode is none.
+          required:
+          - streamName
           properties:
             publisherKind:
               type: string
@@ -8937,7 +8934,58 @@ components:
               - rtsp
             streamName:
               type: string
+              pattern: '^[A-Za-z0-9_.:-]+$'
               description: Match the DVR stream name.
+            path:
+              type: string
+              description: RTSP publishing path. Defaults to streamName on creation.
+            authMode:
+              type: string
+              enum:
+              - none
+              - staticCredentials
+              - authBackend
+              description: RTSP publisher authorization. For staticCredentials, set both username and password when enabling it.
+            username:
+              type: string
+              pattern: '^[^:]+$'
+              description: RTSP username for staticCredentials, up to 128 bytes. Colons are not allowed.
+            password:
+              type: string
+              minLength: 1
+              format: password
+              writeOnly: true
+              description: RTSP password for staticCredentials, up to 256 bytes.
+          if:
+            required:
+            - transport
+            properties:
+              transport:
+                const: rtsp
+          then:
+            properties:
+              publisherKind:
+                const: external
+            if:
+              required:
+              - authMode
+              properties:
+                authMode:
+                  const: staticCredentials
+            then:
+              required:
+              - username
+              - password
+            else:
+              properties:
+                username: false
+                password: false
+          else:
+            properties:
+              path: false
+              authMode: false
+              username: false
+              password: false
         fallbackSources:
           type: array
           items:
@@ -8971,6 +9019,15 @@ components:
           type: boolean
       required:
       - name
+      if:
+        required:
+        - sourceType
+        properties:
+          sourceType:
+            const: push
+      then:
+        required:
+        - push
     StreamDeletion:
       type: object
       properties:
@@ -9014,6 +9071,27 @@ components:
           type: object
           additionalProperties: true
           properties:
+            videoTimestampFpsOverride:
+              anyOf:
+              - type: number
+                exclusiveMinimum: 0
+                maximum: 240
+              - type: 'null'
+              description: Frame rate in fps used to calculate video timestamps.
+            directArchiveVideoTimelineRepairMode:
+              anyOf:
+              - type: string
+                enum:
+                - auto
+                - always
+                - 'off'
+              - type: 'null'
+              description: Video timestamp correction for recordings. Use null for the DVR setting.
+            ingestProducer:
+              anyOf:
+              - type: string
+              - type: 'null'
+              description: If returned by the DVR, preserve this value when saving the template.
             videoTranscode:
               $ref: '#/components/schemas/VideoTranscode'
         revision:
@@ -9027,6 +9105,8 @@ components:
       properties:
         settings:
           type: object
+          description: PUT replaces the entire settings object. Keep all settings returned by the DVR that should remain in effect.
+          additionalProperties: true
           properties:
             archiveEnabled:
               type: boolean
@@ -9055,6 +9135,8 @@ components:
                 minimum: 0
               - type: 'null'
             eventArchiveMaxDuration:
+              deprecated: true
+              description: Retained for compatibility. The DVR does not limit total event footage duration. Use eventArchiveMaxAge for retention and eventArchiveMaxBytes for size.
               anyOf:
               - type: integer
                 minimum: 0
@@ -9148,6 +9230,27 @@ components:
               minimum: -30
               maximum: 30
               description: Nonzero gain requires a compatible source with aac or add_aac.
+            videoTimestampFpsOverride:
+              anyOf:
+              - type: number
+                exclusiveMinimum: 0
+                maximum: 240
+              - type: 'null'
+              description: Frame rate in fps used to calculate video timestamps.
+            directArchiveVideoTimelineRepairMode:
+              anyOf:
+              - type: string
+                enum:
+                - auto
+                - always
+                - 'off'
+              - type: 'null'
+              description: Video timestamp correction for recordings. Use null for the DVR setting.
+            ingestProducer:
+              anyOf:
+              - type: string
+              - type: 'null'
+              description: If returned by the DVR, preserve this value when saving the template.
             videoTranscode:
               $ref: '#/components/schemas/VideoTranscode'
             rtspTransport:

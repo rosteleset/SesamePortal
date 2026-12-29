@@ -49,7 +49,7 @@ trait UsersPages
                     $message = 'Selected groups contain unknown id(s): ' . implode(', ', $missingGroupIds);
                 } elseif ($login === '') {
                     $message = self::t('users.loginRequired', 'Логин обязателен');
-                } elseif (($id === 0 || $password !== '') && strlen($password) < 6) {
+                } elseif (($id === 0 || $password !== '') && !Auth::passwordLongEnough($password)) {
                     $message = self::t('users.passwordShort', 'Пароль должен быть не короче 6 символов');
                 } else {
                     $pdo->beginTransaction();

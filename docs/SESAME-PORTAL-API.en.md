@@ -219,8 +219,8 @@ curl --fail-with-body --silent --show-error \
 
 - `displayName` is the unique camera name in Portal. Aliases are `display_name` and `name`. If omitted on creation, the stream name is used.
 - `dvrStreamName` is the technical stream name, up to 128 characters. Start with an ASCII letter or digit. The remaining characters can also include `.`, `-` and `_`. If omitted on creation, Portal derives it from the display name. Check `camera.dvrStreamName`.
-- To assign a specific DVR, supply `serverId` and `serverSelection: "manual"`. If you omit the ID on creation, Portal uses `auto` to select an unblocked server. Check `camera.serverId`.
-- `groupIds` replaces the camera's group assignments. Omit it on update to keep them.
+- To assign a specific DVR, supply `serverId` and `serverSelection: "manual"`. If you omit the ID on creation, Portal uses `auto` to select an unblocked server. Check `camera.serverId`. If the server does not exist in Portal, the request returns `422 validation_failed` with `error.field` set to `serverId`. Check the ID with `GET /servers`.
+- `groupIds` replaces the camera’s group assignments. Omit the field on update to keep them or send `[]` to remove them all. An invalid ID causes Portal to return `422` and leave the camera unchanged.
 
 **Blocking a camera can stop recording.** Setting `blocked=true` prevents users from viewing the camera in Portal. In `managed` mode, a successful sync also disables the DVR stream and stops recording. In `read_only` mode, the DVR stream settings and recording remain unchanged. To restrict viewing for specific users while keeping the camera recording, adjust their group permissions.
 
@@ -234,7 +234,7 @@ When updating a camera, send only the fields you need. The `dock-02` example kee
 | `retentionDays` | `retention_days` | Continuous recording retention, e.g. `14d`. |
 | `eventArchiveRetentionEnabled` | `event_archive_retention_enabled` | Keep event footage beyond the main retention period. |
 | `eventArchiveMaxAge` | `event_archive_max_age` | Additional retention period, e.g. `7d`. |
-| `eventArchiveMaxDuration` | `event_archive_max_duration` | Total event footage duration limit, e.g. `6h`. |
+| `eventArchiveMaxDuration` | `event_archive_max_duration` | Retained for compatibility. The DVR stores this value but does not limit total event footage duration. Use `eventArchiveMaxAge` for retention and `eventArchiveMaxBytes` or `eventArchiveMaxMb` for size. |
 | `eventArchiveMaxMb` | `event_archive_max_mb` | Size limit in MiB. Fractional values are allowed, for example `2.5` (2,621,440 bytes). Send `null` or an empty string to clear the limit. |
 | `eventArchiveMaxBytes` | `event_archive_max_bytes` | The same limit in whole bytes. Supply one of the two fields. If you send both, Portal uses `eventArchiveMaxMb`. The response reports the limit in bytes. |
 | `webrtcFastStart` | `webrtc_fast_start` | WebRTC FastStart. |
@@ -303,9 +303,9 @@ Example `POST /users`. Replace the password placeholder with a unique password. 
 
 | Field | Behavior |
 | --- | --- |
-| `login`, `password` | Unique login and a password of at least 6 characters. An empty or omitted password on update keeps the existing one. |
+| `login`, `password` | Unique login and a password of at least 6 Unicode characters. On update, omit `password` or send an empty string to keep the current password. |
 | `role`, `blocked` | Choose `user` or `admin`. Set `blocked=true` to block the account. |
-| `groupIds` | Replaces all group assignments. Omit to keep them. |
+| `groupIds` | Group IDs for this user. Omit the field to keep current assignments or send `[]` to remove the user from all groups. |
 | `hideArchive` | Hides the archive and prevents exports through Portal while retaining live access. |
 | `ptzAllowed` | Allows PTZ on supported cameras. Defaults to `false` for `user`. Administrators have PTZ permission on accessible cameras. |
 | `skipMp4Watermark` | Exempts this user from watermarking on exported files. Defaults to `false`. |
@@ -337,7 +337,7 @@ Static-token JSON requests do not occupy a session slot, but playback requires a
 | `PATCH`, `PUT` | `/groups/{id}` | Update supplied fields. |
 | `DELETE` | `/groups/{id}` | Delete a group. Its immediate children become root groups. |
 | `GET` | `/groups/{id}/children` | Parent `group`, `childGroupIds` and the immediate `children` array. |
-| `POST` | `/groups/{id}/children` | Create a subgroup under the parent specified by the path. |
+| `POST` | `/groups/{id}/children` | Create a subgroup under the parent in the path. If the `id` in the body is already in use, Portal returns `409 group_id_exists`. |
 
 Example `POST /groups` body. Supply `id` to keep an external system's identifier. Omit it to have Portal assign one.
 
@@ -355,7 +355,7 @@ Use a positive unique `id`. It cannot change after creation. Group names may rep
 
 #### Group members and cameras
 
-These operations apply to two paths. Use `userIds` for `/groups/{id}/users` and `cameraIds` for `/groups/{id}/cameras`. Both paths accept `ids` as an alias.
+These operations apply to two paths. Use `userIds` for `/groups/{id}/users` and `cameraIds` for `/groups/{id}/cameras`. Both paths accept `ids` as an alias. Use only one field name. Both `POST` and `DELETE` require a nonempty list.
 
 | Method | Effect on the list |
 | --- | --- |
@@ -367,6 +367,8 @@ These operations apply to two paths. Use `userIds` for `/groups/{id}/users` and 
 Before replacing a list, fetch it with `GET`. Send the complete new list in one field, for example `{"cameraIds":[12,133]}`. To remove all cameras from the group, explicitly send `{"cameraIds":[]}`. The group keeps its users.
 
 If the body is missing, the field name is incorrect or the list contains an invalid ID, Portal returns `422 validation_failed` and keeps the previous assignments. An empty object `{}` returns `400 invalid_json`. When editing the group itself with `PATCH /groups/{id}`, omit both lists to keep the current assignments.
+
+When saving a user, camera or group, supply an array of positive integer IDs. Portal checks the entire list before saving. For example, `{"groupIds":[7,0]}` or `{"groupIds":null}` returns `422` and leaves the record and its assignments unchanged.
 
 Add a camera while keeping the other assignments.
 
@@ -429,7 +431,7 @@ Send `{"serverId":1}` to refresh one server. The response includes `ok` and `mes
 
 ### GET /api/portal/v1/audit
 
-Returns `events` and `pagination`. An event contains `id`, `actorUserId`, `actorLogin`, `action`, `details` and `createdAt`. Use `q` to search actions, details and logins. Filter by exact `action` and numeric user ID in `actor`. The default is 50 events per page, up to 500.
+Returns `events` and `pagination`. An event contains `id`, `actorUserId`, `actorLogin`, `action`, `details` and `createdAt`. Use `q` to search actions, details and logins. Filter by exact `action` and numeric user ID in `actor`. The default is 50 events per page, up to 500. For changes made with a static API token, the actor is the token owner.
 
 ### Examples
 

@@ -36,11 +36,42 @@ for (const [file, to, hash] of links) {
     swaggerLinks.add(relative(out, to) + '#' + hash)
   } else assert(!hash || anchors.get(to)?.has(hash), info)
 }
+// Generated clients can drop undeclared fields even when the JSON itself is valid.
+function checkDvrContract({ paths, components: { schemas } }) {
+  for (const stream of [schemas.NewStream, schemas.StreamChanges]) {
+    const push = stream.properties.push.properties
+    for (const field of ['path', 'authMode', 'username', 'password']) assert(push[field], 'push.' + field)
+  }
+  for (const template of [schemas.StreamTemplate, schemas.TemplateWrite]) {
+    const settings = template.properties.settings
+    assert.equal(settings.additionalProperties, true, 'Preserve additional template settings')
+    for (const field of ['videoTimestampFpsOverride', 'directArchiveVideoTimelineRepairMode', 'ingestProducer']) {
+      assert(settings.properties[field], 'settings.' + field)
+    }
+  }
+  const map = paths['/{name}/motion_dvr_map.json'].get.responses[200].content['application/json'].schema
+  for (const field of ['windows', 'segments']) assert.equal(map.properties[field].type, 'array')
+
+  // ECO has a separate time parser that also accepts Unix seconds.
+  for (const file of ['dvr.m3u8', 'dvr.fmp4.m3u8', 'dvr.ts.m3u8', 'motion_dvr.m3u8', 'motion_dvr_map.json', 'timelapse.m3u8']) {
+    const { parameters } = paths['/{name}/' + file].get
+    const times = ['start', 'end'].map((name) => {
+      const param = parameters.find((p) => p.in === 'query' && p.name === name)
+      assert.equal(param.schema.format, 'date-time', file + ' ' + name)
+      assert.equal(typeof param.example, 'string', file + ' ' + name)
+      return Date.parse(param.example)
+    })
+    assert(times[0] < times[1], file + ' example needs a valid interval')
+  }
+}
+
 for (const item of ['dvr', 'portal']) {
   const operations = (lang) => {
     const data = parse(read(join(out, 'openapi/sesame-' + item + lang + '.openapi.yaml')), {
       maxAliasCount: 0,
     })
+    if (item === 'dvr') checkDvrContract(data)
+    else assert(data.paths['/api/portal/v1/groups/{id}/children'].post.responses[409], 'Subgroup ID conflict')
     const ui = 'api/' + item + '/' + (lang ? '' : 'en/') + 'swagger.html'
     for (const methods of Object.values(data.paths)) {
       for (const op of Object.values(methods)) {

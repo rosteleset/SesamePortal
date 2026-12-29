@@ -159,7 +159,7 @@ try {
         'name' => 'cam', 'displayName' => 'Current DVR title', 'source' => 'rtsp://example.invalid/current',
         'sourceType' => 'direct', 'enabled' => true, 'archiveEnabled' => true, 'retentionDays' => '30m',
         'webrtcFastStart' => true, 'eventArchiveRetentionEnabled' => true,
-        'eventArchiveMaxBytes' => 67_108_865, 'eventArchiveMaxDuration' => null, 'eventArchiveMaxAge' => '60d',
+        'eventArchiveMaxBytes' => 67_108_865, 'eventArchiveMaxDuration' => '6h', 'eventArchiveMaxAge' => '60d',
         'timelapseEnabled' => false, 'timelapseFramesPerHour' => 120, 'timelapseRetentionDays' => null,
         'timelapsePlaybackFps' => 20, 'directArchiveVideoTimelineRepairMode' => null, 'audioCodec' => 'copy',
         'ptzEnabled' => true, 'audioGainDb' => 6, 'authMode' => 'public',
@@ -301,6 +301,7 @@ try {
     $form = settingsForm(1);
     expectSettings($form['display_name'] === $stream['displayName'] && $form['source_url'] === $stream['source'], 'Fresh title and source');
     expectSettings($form['retention_days'] === '30m' && $form['event_archive_max_mb'] === '64' && $form['event_archive_max_age'] === '60d', 'Fresh event archive limits');
+    expectSettings(!isset($form['event_archive_max_duration']), 'The unused total duration limit is not offered in the form');
     expectSettings(isset($form['webrtc_fast_start'], $form['event_archive_retention_enabled']), 'Fresh booleans');
     expectSettings($pdo->query('SELECT dvr_retention_days FROM cameras WHERE id=1')->fetchColumn() === '30m'
         && $pdo->query('SELECT retention_days FROM cameras WHERE id=1')->fetchColumn() === '4h' && writes() === [], 'Opening refreshes observations without modifying editable settings or DVR');
@@ -313,6 +314,7 @@ try {
     });
     $form['display_name'] = 'User changed title';
     expectSettings(saveSettings($form)[0] === 200, 'Save form');
+    expectSettings(SesamePortal\Repo::camera(1)['event_archive_max_duration'] === '6h', 'Editing the title preserves legacy duration data');
     expectSettings((int)$pdo->query('SELECT group_id FROM camera_groups WHERE camera_id=1')->fetchColumn() === 2, 'Unopened tree preserves membership');
     expectSettings(writes() === [['method' => 'PUT', 'path' => '/one/api/streams/cam', 'body' => ['displayName' => 'User changed title']]], 'Only user-changed title sent, not rounded quota or defaults');
     $actual = fixture()['servers']['one']['cam'];
@@ -394,6 +396,26 @@ try {
     saveSettings($deleted);
     expectSettings(count(writes()) === $beforeWrites + 1 && lastWrite()['method'] === 'PUT', 'Disappearing stream is not recreated');
     fixture(function (&$s) { unset($s['errors']['PUT /one/api/streams/cam']); });
+
+    $beforeInvalid = SesamePortal\Repo::camera(1);
+    $cameraCount = $pdo->query('SELECT COUNT(*) FROM cameras')->fetchColumn();
+    foreach (['POST', 'PUT', 'PATCH'] as $method) {
+        $path = '/api/portal/v1/cameras' . ($method === 'POST' ? '' : '/1');
+        $field = $method === 'PUT' ? 'server_id' : 'serverId';
+        [$status, $body] = settingsRequest($method, $path, [
+            $field => 99999, 'displayName' => 'Invalid server', 'dvrStreamName' => 'bad-server',
+            'sourceUrl' => 'rtsp://example.invalid/unassigned', 'retentionDays' => '1h',
+        ], true);
+        $error = json_decode($body, true)['error'] ?? [];
+        expectSettings($status === 422 && $error['code'] === 'validation_failed'
+            && $error['field'] === 'serverId' && $error['missingIds'] === [99999], "$method rejects an unknown server");
+    }
+    foreach ([-1, true, '1abc', [1]] as $invalidId) {
+        [$status, $body] = settingsRequest('PATCH', '/api/portal/v1/cameras/1', ['serverId' => $invalidId], true);
+        expectSettings($status === 422 && json_decode($body, true)['error']['field'] === 'serverId', 'Malformed server ID cannot select an existing server');
+    }
+    expectSettings(SesamePortal\Repo::camera(1) === $beforeInvalid && $pdo->query('SELECT COUNT(*) FROM cameras')->fetchColumn() === $cameraCount
+        && count(writes()) === $beforeWrites + 1, 'Invalid server leaves Portal and DVR unchanged');
 
     settingsRequest('PATCH', '/api/portal/v1/cameras/1', ['watermarkIntensity' => 23], true);
     expectSettings(count(writes()) === $beforeWrites + 1, 'API local-only patch does not sync stale settings');

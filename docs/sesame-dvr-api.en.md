@@ -51,7 +51,7 @@ In the `200 OK` response, find the stream in the `streams` array. The examples b
 | Where a time is used | Units |
 | --- | --- |
 | `preview.mp4?time`, `embed.html?from`, `recording_status.json`, `timeline_ranges.json`, `motion_events.json`, `timelapse_segments.json` | Unix seconds. |
-| HLS archive with `start` and `end` | Unix seconds or an ISO 8601 date and time with a time zone. |
+| Archive HLS, motion map and time-lapse with `start` and `end` | ISO 8601 date and time with a time zone, for example `2026-06-01T08:00:00Z`. ECO (`idr.m3u8`) also accepts Unix seconds. |
 | `archive-{from}-{duration}.mp4` | Start in Unix seconds and **duration** in seconds. |
 | `ranges.json` filters, numeric bounds in the ONVIF event log and Flussonic import times | Unix milliseconds, for example `1780300920000`. |
 
@@ -201,7 +201,7 @@ For `GET /{name}/ranges.json`, pass the start of the window in `closed_at_gte` a
 
 ### HLS archive
 
-- `GET /{name}/dvr.m3u8?start=1780300800&end=1780301400` requests a playlist between two times. Add `sliding=1` for a sliding playlist. Use `GET /{name}/dvr.fmp4.m3u8` or `GET /{name}/dvr.ts.m3u8` to select the container.
+- `GET /{name}/dvr.m3u8?start=2026-06-01T08:00:00Z&end=2026-06-01T08:10:00Z` requests a playlist between two times. Add `sliding=1` for a sliding playlist. Use `GET /{name}/dvr.fmp4.m3u8` or `GET /{name}/dvr.ts.m3u8` to select the container.
 - `GET /{name}/index-{from}-{duration}.m3u8` takes a start time and a duration in seconds. For the same ten minutes, use `index-1780300800-600.m3u8`.
 
 Follow the segment URLs in the playlist, preserving every parameter.
@@ -252,12 +252,14 @@ Encrypted archives require the recipient’s key and DVR permission to transfer 
 
 ### Play motion only
 
-Request `GET /{name}/motion_dvr.m3u8` and `GET /{name}/motion_dvr_map.json` with the same `start` and `end`. The playlist skips gaps between motion clips. The map contains `windows` and a time mapping in `segments`. Find the segment whose `mediaFrom` and `mediaTo` cover the player position. Its `archiveFrom` and `archiveTo` give the original recording times. `mediaDuration` is the total playback length.
+Use the same ISO 8601 `start` and `end` values for `GET /{name}/motion_dvr.m3u8` and `GET /{name}/motion_dvr_map.json`. Playback skips long gaps. A short lead-in and tail are included, so nearby events may play together with the pause between them.
+
+Use `motion_events.json` for event times. In the map, `windows` lists the selected intervals and `segments` lists available footage. If no video was recorded, `segments` can be empty. Find the segment whose `mediaFrom` and `mediaTo` cover the player position. Its `archiveFrom` and `archiveTo` give the original recording times. `mediaDuration` is the total playback length.
 
 ### Get a time-lapse
 
 1. Check `timelapse.enabled` in `playback_info.json`. Request `GET /{name}/timelapse_segments.json?from=1780300800&to=1780304400`. Check the returned `from` and `to`, `chunkCount`, `rawCount` and `scanComplete`. With no bounds, the server uses the last 24 hours. If the interval exceeds seven days, it keeps the last seven days of the requested window.
-2. To play, open `GET /{name}/timelapse.m3u8?start=1780300800&end=1780304400`.
+2. To play, open `GET /{name}/timelapse.m3u8?start=2026-06-01T08:00:00Z&end=2026-06-01T09:00:00Z`.
 3. To download, request `GET /{name}/timelapse-{from}-{duration}.mp4`. For example, `timelapse-1780300800-3600.mp4` covers one hour of captured footage. The output length depends on frame count and playback rate. The player requests the entire selected time-lapse at once.
 
 ## Streams
@@ -423,6 +425,7 @@ If an S3 purge takes longer than expected, keep the volume settings and check ob
 | `eventArchiveRetentionEnabled` | Keep event footage for an additional period. Requires motion events from the camera. |
 | `eventArchiveMaxAge` | Additional retention after `retentionDays` expires, for example `7d`. |
 | `eventArchiveMaxBytes` | Maximum bytes of event footage per stream. The limit may shorten effective retention. |
+| `eventArchiveMaxDuration` | Retained for compatibility. Cleanup uses the age and size of event recordings. It does not enforce a limit on their combined duration. |
 | `eventArchivePaddingBeforeMs`, `eventArchivePaddingAfterMs` | Milliseconds of footage to keep before and after each event. |
 | `timelapseEnabled`, `timelapseFramesPerHour`, `timelapseRetentionDays`, `timelapsePlaybackFps` | Enable time-lapse recording and set frames per hour, retention and playback frame rate. |
 
@@ -468,7 +471,7 @@ To check for events, request `GET /{name}/motion_events.json`.
 | `PUT /api/stream-templates/{name}` | Create a template or replace its entire `settings` object. |
 | `DELETE /api/stream-templates/{name}` | Delete an unused template. You can pass the version in the `revision` query parameter. |
 
-1. Read the template. For an existing template, retain all the `settings` fields you want to keep.
+1. Read the template. To change only the retention period, copy the full `settings` object, edit `retentionDays` and check the JSON before sending it. The preview lists affected streams and does not show individual field changes.
 2. Submit the proposed settings to `preview`. For a new template, you can start with `{"settings":{"archiveEnabled":true,"retentionDays":14}}`.
 3. Check `changedStreams` for affected streams and `restartStreams` for those that will restart. The `retentionReducedStreams` list covers reductions in continuous and time-lapse retention. Compare additional retention for events separately.
 4. Send the same settings and the returned `revision` in `PUT`. If you receive `409 config_changed`, read the template again and repeat the preview. After saving, check `runtimeErrors`.
@@ -667,7 +670,9 @@ To receive video from an encoder, set `sourceType` to `push`. The following `POS
 
 For RTMP or SRT, request a new publishing token with `POST /api/streams/{name}/push-token/rotate`. Update the publisher after rotating the token. For a fallback source, use `POST /api/streams/{name}/source-fallbacks/{index}/push-token/rotate`. Fallback numbering starts at 1.
 
-Use `publish.url` from the primary source token rotation response. Share it only with the publisher’s administrator. After connection, check `GET /api/push-ingest/sessions` and verify incoming data with `GET /api/streams/gate-01`. For RTSP publishing, configure the path and authentication method in `push`. See the [publisher setup guide in Russian](external-push-ingest.ru.md).
+Use `publish.url` from the primary source token rotation response. Share it only with the publisher’s administrator. After connection, check `GET /api/push-ingest/sessions` and verify incoming data with `GET /api/streams/gate-01`.
+
+**RTSP publishing.** When creating a stream, set `transport: "rtsp"` and `streamName` in `push`. If you omit `path`, the DVR uses the stream name. For password authentication, set `push.authMode` to `staticCredentials` and supply `username` and `password` inside `push`. New publishers default to `none` if `push.authMode` is omitted. The top-level `authMode` controls viewer access. See the [publisher setup guide in Russian](external-push-ingest.ru.md).
 
 ### Cameras that connect to the DVR
 

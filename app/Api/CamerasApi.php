@@ -31,8 +31,8 @@ trait CamerasApi
                 return;
             }
             if ($method === 'POST') {
-                self::apiRequireAdmin();
-                self::apiSaveCamera(0, self::apiInput());
+                $actorId = (int)self::apiRequireAdmin()['id'];
+                self::apiSaveCamera(0, self::apiInput(preserveNestedObjects: true), $actorId);
                 return;
             }
         }
@@ -49,9 +49,9 @@ trait CamerasApi
                 self::apiJson(['camera' => self::apiCameraRow($camera, true)]);
                 return;
             }
-            self::apiRequireAdmin();
+            $actorId = (int)self::apiRequireAdmin()['id'];
             if ($method === 'PATCH' || $method === 'PUT') {
-                self::apiSaveCamera($id, self::apiInput());
+                self::apiSaveCamera($id, self::apiInput(preserveNestedObjects: true), $actorId);
                 return;
             }
             if ($method === 'DELETE') {
@@ -67,7 +67,7 @@ trait CamerasApi
                 }
                 DB::pdo()->prepare('DELETE FROM camera_groups WHERE camera_id=?')->execute([$id]);
                 DB::pdo()->prepare('DELETE FROM cameras WHERE id=?')->execute([$id]);
-                Audit::log('camera.delete', 'camera_id=' . $id . ' dvr=' . ($purge ? 'yes' : 'no'));
+                Audit::logForUser($actorId, 'camera.delete', 'camera_id=' . $id . ' dvr=' . ($purge ? 'yes' : 'no'));
                 self::apiJson(['ok' => true, 'dvr' => $dvrResult]);
                 return;
             }
@@ -156,7 +156,7 @@ trait CamerasApi
         return array_values(array_unique($ids));
     }
 
-    private static function apiSaveCamera(int $id, array $input): void
+    private static function apiSaveCamera(int $id, array $input, int $actorId): void
     {
         $current = $id > 0 ? Repo::camera($id) : null;
         if ($id > 0 && !$current) {
@@ -169,7 +169,18 @@ trait CamerasApi
             return;
         }
         $sourceUrl = trim((string)($input['sourceUrl'] ?? $input['source_url'] ?? ($current['source_url'] ?? '')));
-        $serverId = (int)($input['serverId'] ?? $input['server_id'] ?? ($current['server_id'] ?? 0)) ?: null;
+        $serverId = $input['serverId'] ?? $input['server_id'] ?? null;
+        if ($serverId !== null) {
+            if (is_string($serverId) && ctype_digit($serverId)) {
+                $serverId = filter_var($serverId, FILTER_VALIDATE_INT);
+            }
+            if (!is_int($serverId) || $serverId < 1) {
+                self::apiError(422, 'validation_failed', 'serverId must be a positive integer', ['field' => 'serverId']);
+            }
+            self::apiValidateExistingIds('serverId', 'dvr_servers', [$serverId]);
+        } else {
+            $serverId = (int)($current['server_id'] ?? 0) ?: null;
+        }
         $selection = ($input['serverSelection'] ?? $input['server_selection'] ?? ($current['server_selection'] ?? 'manual')) === 'auto' ? 'auto' : 'manual';
         if (!$serverId) {
             $selection = 'auto';
@@ -243,11 +254,9 @@ trait CamerasApi
             $stream,
         ];
 
-        if (array_key_exists('groupIds', $input) || array_key_exists('group_ids', $input)) {
-            $groupIds = self::apiIntArray($input['groupIds'] ?? $input['group_ids'] ?? []);
+        $groupIds = self::apiMembershipIds($input, 'groupIds', 'group_ids');
+        if ($groupIds !== null) {
             self::apiValidateExistingIds('groupIds', 'portal_groups', $groupIds);
-        } else {
-            $groupIds = null;
         }
         $pdo = DB::pdo();
         $pdo->beginTransaction();
@@ -287,7 +296,7 @@ trait CamerasApi
             ));
         }
         $sync = $syncRequested ? DvrClient::syncCamera($id, $changes) : ['ok' => true, 'message' => 'sync skipped'];
-        Audit::log('camera.save', $name . ' mode=' . $controlMode . ' sync=' . ($sync['message'] ?? ''));
+        Audit::logForUser($actorId, 'camera.save', $name . ' mode=' . $controlMode . ' sync=' . ($sync['message'] ?? ''));
         self::apiJson(['camera' => self::apiCameraRow(self::apiCameraById($id), true), 'sync' => $sync], $current ? 200 : 201);
     }
 
