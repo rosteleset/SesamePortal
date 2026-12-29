@@ -104,6 +104,8 @@ For MPEG-TS over HTTP, enable HLS and use an unencrypted stream. Supported sourc
 
 For protected streams, include the playback token with `PATCH` and `DELETE` as well. The `Location` header omits the token. Both requests return `204 No Content` on success.
 
+A `413` response means the SDP offer or ICE fragment exceeds the size limit. If the initial `POST` returns `415`, check whether WHEP supports the stream’s video codec.
+
 ## Snapshots and previews
 
 ### Get a single frame from the archive
@@ -146,7 +148,7 @@ For `400`, check the time format. For `403`, check playback permission and MP4 a
 
 ### Check a time interval
 
-To list recordings for ten minutes, request `GET /{name}/recording_status.json` with `from` and `to`. Omit both to get all available intervals.
+To check ten minutes of recordings, request `GET /{name}/recording_status.json`. Pass both `from` and `to` in Unix seconds, with `to` greater than `from`. If either value is missing or invalid, or the end is at or before the start, the DVR may return intervals for the entire archive.
 
 ```bash
 curl --fail-with-body --silent --show-error --get \
@@ -171,8 +173,10 @@ The result is an array. Find the entry in `[0].ranges` that satisfies `from ≤ 
 | What you need | Request |
 | --- | --- |
 | Recorded portions inside the window | `GET /{name}/recording_status.json?from=1780300920&to=1780300980`. This example returns exactly one minute. |
-| A playback timeline | `GET /{name}/timeline_ranges.json?from=1780300800&to=1780301400&bucket=10`. Inspect `ranges` and `bucketSeconds`. To refine the boundaries, request a smaller window without aggregation. |
+| A playback timeline | `GET /{name}/timeline_ranges.json?from=1780300800&to=1780301400&bucket=10`. Use `ranges` and `bucketSeconds` to draw the timeline. |
 | Entire intervals that overlap the window | `GET /{name}/ranges.json?closed_at_gte=1780300920000&opened_at_lte=1780300980000`. This example returns the full ten-minute recording. |
+
+**Check for a gap in the recording.** Even with `bucket=1`, the timeline can show two four-second clips separated by a seven-second gap as one 15-second interval. To see the gap, request `recording_status.json` for the same window and inspect `[0].ranges`. An interval does not guarantee a frame at an exact timestamp.
 
 ### Flussonic-compatible range list
 
@@ -310,6 +314,10 @@ Check `enabled` (enabled in the configuration), `running` (ingest started) and `
 | `GET /api/streams/{name}/ffprobe` | Read the most recent video and audio probe results. |
 | `POST /api/streams/{name}/ffprobe` | Request a new probe of the source. |
 
+In the response to `GET /api/streams/{name}`, `displayName` can be `null`. In that case, use `name` as the label. The `retentionDays` value can be a fraction of a day. For example, `0.5` means 12 hours.
+
+**Before changing transcoding settings**, read the current settings with `GET /api/streams/{name}`. Both `PATCH` and `PUT` replace the entire `videoTranscode` object when you include it. Sending only `{"videoTranscode":{"fps":15}}` resets `mode` to `none` and disables transcoding. To change only the frame rate, include the current mode and all other transcoding settings you want to keep alongside `fps`.
+
 ### Source types
 
 | `sourceType` | What to provide |
@@ -365,7 +373,7 @@ Enable the required outputs on each stream.
 
 Use `rtspOutput` for RTSP output or `udpMulticastOutput` to relay MPEG-TS on the local network. For `direct` and `udp_multicast` streams without recording, set `onDemand=true` to start ingest when a viewer requests the stream.
 
-- **Video.** In `videoTranscode`, configure `mode` (`h264` or `hevc`), `profile`, `level`, `refs`, `bFrames` and `fps`. Both `cbr` and `vbr` values of `rateControl` require `bitrateKbps`. Use `deinterlace` and `fieldOrder` for interlaced video.
+- **Video.** In `videoTranscode`, configure `mode` (`h264` or `hevc`), `profile`, `level`, `refs`, `bFrames` and `fps`. Both `cbr` and `vbr` values of `rateControl` require `bitrateKbps`. Set `deinterlace` to one of the strings `off` (default), `on`, `on_double_rate`, `adaptive` or `adaptive_double_rate`. For `fieldOrder`, use `auto` (default), `tff` (top field first) or `bff` (bottom field first). For example, `{"videoTranscode":{"mode":"h264","deinterlace":"on"}}` enables H.264 transcoding with deinterlacing.
 - **Audio.** Set `audioCodec` to `none`, `copy`, `aac`, `add_aac` or `copy_aac_webrtc_g711`. The last option preserves AAC for HLS and recording and supplies G.711 on demand for WebRTC. For AAC, specify `audioSampleRate` in Hz. Supported values are `8000`, `16000`, `24000` and `48000`.
 
 **Audio gain.** To boost quiet audio by 6 dB, send this body to `PATCH /api/streams/entrance-01`.
@@ -618,13 +626,15 @@ If a camera stops recording, check ingest activity, available storage and the en
 | `GET /api/system/version` | Installed DVR version. |
 | `GET /api/system/features` | Server diagnostic flags. Use `GET /{name}/playback_info.json` for playback options on a specific stream. |
 | `GET /api/system/status` | Current DVR status. |
-| `GET /api/system/history` | Metrics over `range`, limited by `max_points`. Select data with comma-separated `groups` and `fields`. |
-| `GET /api/system/stream-bitrate-history` | Stream bitrate history. Parameters are `range` and `max_points`. |
+| `GET /api/system/history` | Metrics for the period specified by `range` (default `1h`). Select data with comma-separated `groups` and `fields`. |
+| `GET /api/system/stream-bitrate-history` | Stream bitrate history for the period specified by `range` (default `24h`). |
 | `GET /api/system/transcoding` | Transcoding status. Set `history=1` to request history. |
 | `GET /api/sessions` | Viewer sessions. |
 | `GET /api/push-ingest/sessions` | Incoming publications and authorization failures in `sessions` and `authFailures`. |
 | `GET /api/logs` | Server log in `logs`. Set `limit` from 1 to 1000, default 300. |
 | `GET /metrics` | OpenMetrics data for Prometheus when enabled. See [access settings in Russian](prometheus-metrics-endpoint.ru.md). |
+
+Both history endpoints accept `max_points`, the requested number of data points. The default is 2,400. The server limits positive values to the range 100 to 20,000. For example, it treats `max_points=10` as 100, so you may receive more than ten points.
 
 ### Bitrate and logs for one stream
 
@@ -886,7 +896,9 @@ For upload monitoring, request `s3Only=true`. In `storage`, `s3Status` shows the
 
 Before servicing a disk, confirm that other volumes accept recordings. Disabling a volume temporarily makes its recordings unavailable. See the [storage setup and checks in Russian](dvr-storage-configuration.ru.md).
 
-Use `audit` to check the whole volume catalog. To rebuild the catalog for an individual stream, request `POST /api/streams/{name}/rebuild-catalog`. A `202 Accepted` response means the job was accepted. Monitor progress through `GET /api/storage/catalog-jobs` and the individual job status. To adjust concurrency on a running job, send `POST /api/storage/catalog-jobs/{job_id}/concurrency`, for example with `{"concurrency":2}`. If you receive `409 storage_catalog_job_not_running`, refresh the job status first.
+Use `audit` to check the whole volume catalog. To rebuild the catalog for an individual stream, request `POST /api/streams/{name}/rebuild-catalog`. A `202 Accepted` response means the job was accepted. Monitor progress through `GET /api/storage/catalog-jobs` and the individual job status. To adjust concurrency on a running job, send `POST /api/storage/catalog-jobs/{job_id}/concurrency`, for example with `{"concurrency":2}`. To cancel the job, send `POST /api/storage/catalog-jobs/{job_id}/cancel`.
+
+If either operation returns `409 storage_catalog_job_not_running`, the job is no longer running. Check its status with `GET /api/storage/catalog-jobs/{job_id}`.
 
 To rebuild the list of available time-lapse segments for one stream, use `POST /api/streams/{name}/rebuild-timelapse-manifest`. Check the available intervals afterwards. Rebuilding cannot recover lost video files.
 

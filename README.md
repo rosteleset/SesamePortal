@@ -134,7 +134,9 @@ Choose one of two management modes for each camera.
   SesameDVR server through the management API. The stream title
   (`display_name`/`displayName`) is sent as the stream `displayName`;
   `dvr_stream_name` stays the URL-safe technical stream name used by DVR
-  endpoints.
+  endpoints. **Blocking a managed camera disables its stream and stops recording
+  on the DVR when synchronization succeeds.** To restrict access for specific
+  users, change their group membership.
 - In `read_only` mode, configure the stream in SesameDVR. Blocking the
   camera in Portal restricts viewing through Portal while the DVR can keep
   recording. To restart a disabled stream, enable it on the DVR.
@@ -220,22 +222,41 @@ All screenshots use a demo site. The map, cameras, video, accounts and server me
 
 ## Production Install
 
+Open Bash in the SesamePortal directory. Replace the example domain, Let's
+Encrypt email address and administrator login with your own values. Enter a
+unique password at the prompt. The terminal hides it as you type.
+
+**If the login already exists**, the installer resets that user's password,
+grants administrator privileges and unblocks the account. This also applies
+when you supply a password with `--repair`.
+
 ```bash
-sudo bash scripts/install.sh \
-  --domain portal.example.com \
-  --email admin@example.com \
-  --admin-login admin \
-  --admin-password 'change-me-now'
+(
+  IFS= read -rsp 'Portal administrator password: ' portal_password || exit 1
+  printf '\n'
+  sudo bash scripts/install.sh \
+    --domain portal.example.com \
+    --email admin@example.com \
+    --admin-login admin \
+    --admin-password "$portal_password"
+)
 ```
 
-The installer creates an nginx site, connects the detected php-fpm socket,
+The installer creates an nginx site, connects the detected PHP-FPM socket,
 initializes SQLite, creates the first admin user, and can issue a Let's Encrypt
 certificate through `certbot certonly --webroot`. It writes only the
 SesamePortal site file and does not let certbot rewrite existing nginx site
 configs. It also installs `/usr/local/sbin/sesame-portal-update` and a sudoers
-rule so an admin can update Portal from the web UI under `Settings`.
+rule so an admin can update Portal from the web UI under **Settings**.
 
-For repair/update runs against an existing database:
+### Reinstall without changing the password
+
+With `--repair`, you can omit `--admin-password` only if the data directory
+contains `portal.sqlite`. The default path is `/var/lib/sesame-portal/portal.sqlite`.
+If you used `--state-dir` to select a different directory during installation,
+add the same option and path to the command below. If the file is missing,
+the installer requires a password. If you use an external database, back it
+up separately before running the installer.
 
 ```bash
 sudo bash scripts/install.sh \
@@ -244,9 +265,9 @@ sudo bash scripts/install.sh \
   --repair
 ```
 
-The installer backs up the current release, nginx site, cron entry, config, and
-SQLite files before applying changes. If a step fails, it restores those files
-and reloads nginx when possible.
+The installer backs up the current release, nginx site, cron entry, Portal
+configuration and standard SQLite files before applying changes. If a step
+fails, it restores those files and reloads nginx when possible.
 
 ### Updates without PHP-FPM reloads
 
@@ -269,26 +290,10 @@ in a maintenance window.
 
 ## First Login
 
-Open the portal URL after installation:
-
-```text
-https://portal.example.com
-```
-
-Use the credentials passed to the installer:
-
-- login: the value of `--admin-login`, default `admin`;
-- password: the value of `--admin-password`.
-
-Example from the command above:
-
-```text
-login: admin
-password: change-me-now
-```
-
-During `--repair` runs, the installer does not change existing admin users when
-`--admin-password` is omitted.
+Open your portal URL, for example `https://portal.example.com`. Sign in with
+the login you supplied through `--admin-login` (default `admin`) and the password
+you entered during installation. If you ran `--repair` without a password, use
+your existing credentials.
 
 ## SesameDVR Trial Install
 
@@ -325,14 +330,26 @@ Additional SesameDVR documentation:
 
 ## CLI
 
+**Create an administrator.** Run this command in Bash from the SesamePortal
+directory. Choose an unused login. For an existing account, `create-admin`
+resets its password, grants administrator privileges and unblocks it.
+
 ```bash
-php bin/portal migrate
-php bin/portal create-admin <login> <password>
-php bin/portal rotate-tokens
-php bin/portal rotate-secrets
-php bin/portal backup /path/to/backup.json
-php bin/portal restore /path/to/backup.json
+(
+  IFS= read -rp 'Portal administrator login: ' portal_login || exit 1
+  IFS= read -rsp 'Portal administrator password: ' portal_password || exit 1
+  printf '\n'
+  php bin/portal create-admin "$portal_login" "$portal_password"
+)
 ```
+
+Run the other commands individually as needed.
+
+- `php bin/portal migrate`
+- `php bin/portal rotate-tokens`
+- `php bin/portal rotate-secrets`
+- `php bin/portal backup /path/to/backup.json`
+- `php bin/portal restore /path/to/backup.json`
 
 `rotate-secrets` re-encrypts stored SesameDVR management tokens with the
 configured `crypto_primary_key` while preserving access to older key ids for

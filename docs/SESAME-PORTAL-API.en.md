@@ -220,7 +220,9 @@ curl --fail-with-body --silent --show-error \
 - `displayName` is the unique camera name in Portal. Aliases are `display_name` and `name`. If omitted on creation, the stream name is used.
 - `dvrStreamName` is the technical stream name, up to 128 characters. Start with an ASCII letter or digit. The remaining characters can also include `.`, `-` and `_`. If omitted on creation, Portal derives it from the display name. Check `camera.dvrStreamName`.
 - To assign a specific DVR, supply `serverId` and `serverSelection: "manual"`. If you omit the ID on creation, Portal uses `auto` to select an unblocked server. Check `camera.serverId`.
-- `groupIds` replaces the camera's group assignments. Omit it on update to keep them. The `blocked` flag restricts access in Portal. In `read_only` mode the DVR may continue recording.
+- `groupIds` replaces the camera's group assignments. Omit it on update to keep them.
+
+**Blocking a camera can stop recording.** Setting `blocked=true` prevents users from viewing the camera in Portal. In `managed` mode, a successful sync also disables the DVR stream and stops recording. In `read_only` mode, the DVR stream settings and recording remain unchanged. To restrict viewing for specific users while keeping the camera recording, adjust their group permissions.
 
 ### Recording and playback settings
 
@@ -233,8 +235,8 @@ When updating a camera, send only the fields you need. The `dock-02` example kee
 | `eventArchiveRetentionEnabled` | `event_archive_retention_enabled` | Keep event footage beyond the main retention period. |
 | `eventArchiveMaxAge` | `event_archive_max_age` | Additional retention period, e.g. `7d`. |
 | `eventArchiveMaxDuration` | `event_archive_max_duration` | Total event footage duration limit, e.g. `6h`. |
-| `eventArchiveMaxMb` | `event_archive_max_mb` | Size limit in units of 1,048,576 bytes. Use `null` or an empty string to clear the override. |
-| `eventArchiveMaxBytes` | `event_archive_max_bytes` | Alternative input in bytes. This is the field returned in camera details. |
+| `eventArchiveMaxMb` | `event_archive_max_mb` | Size limit in MiB. Fractional values are allowed, for example `2.5` (2,621,440 bytes). Send `null` or an empty string to clear the limit. |
+| `eventArchiveMaxBytes` | `event_archive_max_bytes` | The same limit in whole bytes. Supply one of the two fields. If you send both, Portal uses `eventArchiveMaxMb`. The response reports the limit in bytes. |
 | `webrtcFastStart` | `webrtc_fast_start` | WebRTC FastStart. |
 | `timelapseEnabled` | `timelapse_enabled` | Enable time-lapse recording. |
 | `timelapseFramesPerHour` | `timelapse_frames_per_hour` | Frames per hour, default 60. |
@@ -436,7 +438,9 @@ curl --fail-with-body --silent --show-error --get \
   --data-urlencode "q=entrance-01" "$API/audit"
 ```
 
-An `archive.download` event confirms authorization of a regular archive MP4 request. The transfer can still fail afterward. Time-lapse requests and requests using an RBT client token do not generate this event. The `from` and `duration` fields describe the requested interval. The IP may belong to a DVR or proxy. [Check an export](user-manual/index.en.html#export-watermark).
+The search `q=entrance-01` also matches `entrance-010`. Check the `camera_id` or the full stream name `stream=entrance-01` in each event's `events[].details` string. The same string contains `from` (the start of the requested interval in Unix seconds) and `duration` (in seconds). The IP address may belong to a DVR or proxy.
+
+An `archive.download` event confirms that Portal authorized a regular archive MP4 request. The transfer can still fail afterward. Time-lapse requests and requests using an RBT client token do not generate this event. [Check an export](user-manual/index.en.html#export-watermark).
 
 Use `auth.login` and `auth.login_failed` for sign-ins. For video walls, look for `video_wall.create`, `video_wall.update` and `video_wall.delete`.
 

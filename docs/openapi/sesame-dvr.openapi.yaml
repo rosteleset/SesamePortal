@@ -590,6 +590,10 @@ paths:
           $ref: '#/components/responses/HTTP403'
         '404':
           $ref: '#/components/responses/HTTP404'
+        '413':
+          description: SDP offer exceeds 1,000,000 bytes
+        '415':
+          description: WHEP does not support the video codec of this stream
         '503':
           $ref: '#/components/responses/HTTP503'
   /{name}/whep/{session_id}:
@@ -631,6 +635,8 @@ paths:
           $ref: '#/components/responses/HTTP403'
         '404':
           $ref: '#/components/responses/HTTP404'
+        '413':
+          description: ICE candidate data exceeds 256,000 bytes
         '503':
           $ref: '#/components/responses/HTTP503'
     delete:
@@ -999,8 +1005,9 @@ paths:
       security:
       - Viewer: []
       - {}
-      description: Pass both from and to in seconds to clip the result to that window. A 200 response may contain
-        archiveEnabled=false when access is restricted.
+      description: Pass both from and to in Unix seconds with to greater than from. If a boundary is missing or invalid,
+        or to is not greater than from, the DVR may return intervals for the entire archive. Check [0].ranges for the
+        requested time. Restricted access can result in HTTP 200 with archiveEnabled=false.
       parameters:
       - in: path
         name: name
@@ -1059,6 +1066,8 @@ paths:
       security:
       - Viewer: []
       - {}
+      description: Use these ranges to draw the timeline. Short gaps may disappear even with bucket=1 or without
+        grouping. To check for a recording at a specific time, use recording_status.json with both from and to.
       parameters:
       - in: path
         name: name
@@ -1091,7 +1100,7 @@ paths:
         schema:
           type: integer
           minimum: 0
-        description: Group the timeline into intervals of this many seconds.
+        description: Group intervals in seconds. Zero or omission lets the DVR choose. Check bucketSeconds in the response.
         example: 10
       responses:
         '200':
@@ -1512,9 +1521,13 @@ paths:
         '404':
           $ref: '#/components/responses/HTTP404'
         '422':
-          $ref: '#/components/responses/HTTP422'
+          $ref: '#/components/responses/ExportUnavailable'
+        '500':
+          description: MP4 export failed
         '503':
-          $ref: '#/components/responses/HTTP503'
+          $ref: '#/components/responses/ExportBusy'
+        '504':
+          $ref: '#/components/responses/ExportTimeout'
   /{name}/timelapse-{from}-{duration}.mp4:
     get:
       tags:
@@ -1566,9 +1579,13 @@ paths:
         '404':
           $ref: '#/components/responses/HTTP404'
         '422':
-          $ref: '#/components/responses/HTTP422'
+          $ref: '#/components/responses/ExportUnavailable'
+        '500':
+          description: MP4 export failed
         '503':
-          $ref: '#/components/responses/HTTP503'
+          $ref: '#/components/responses/ExportBusy'
+        '504':
+          $ref: '#/components/responses/ExportTimeout'
   /{name}/motion_events.json:
     get:
       tags:
@@ -2055,6 +2072,8 @@ paths:
       - Management: []
       - ManagementHeader: []
       description: Shorter retention can trigger deletion. Check the effective settings after saving.
+        Sending videoTranscode replaces the entire object. Read the current settings first and include all
+        values you want to keep. Omitting mode inside videoTranscode disables transcoding.
       parameters:
       - in: path
         name: name
@@ -2102,6 +2121,8 @@ paths:
       - Management: []
       - ManagementHeader: []
       description: Shorter retention can trigger deletion. Check the effective settings after saving.
+        Sending videoTranscode replaces the entire object. Read the current settings first and include all
+        values you want to keep. Omitting mode inside videoTranscode disables transcoding.
       parameters:
       - in: path
         name: name
@@ -4040,6 +4061,9 @@ paths:
           - 6h
           - 24h
           - 7d
+          - 1d
+          - week
+          default: 1h
         description: Observation period
         example: 24h
       - in: query
@@ -4048,7 +4072,9 @@ paths:
         schema:
           type: integer
           minimum: 1
-        description: Target number of samples
+          default: 2400
+        description: The DVR limits the target sample count to the range 100–20,000. With max_points=10,
+          you may receive more than 10 samples.
         example: 300
       - in: query
         name: groups
@@ -4096,6 +4122,7 @@ paths:
           - 6h
           - 24h
           - 7d
+          default: 24h
         description: Observation period
         example: 24h
       - in: query
@@ -4104,7 +4131,9 @@ paths:
         schema:
           type: integer
           minimum: 1
-        description: Target number of samples
+          default: 2400
+        description: The DVR limits the target sample count to the range 100–20,000. With max_points=10,
+          you may receive more than 10 samples.
         example: 300
       responses:
         '200':
@@ -7540,6 +7569,8 @@ paths:
           $ref: '#/components/responses/HTTP403'
         '404':
           $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/CatalogJobNotRunning'
         '422':
           $ref: '#/components/responses/HTTP422'
   /api/storage/catalog-jobs/{job_id}/concurrency:
@@ -7588,6 +7619,8 @@ paths:
           $ref: '#/components/responses/HTTP403'
         '404':
           $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/CatalogJobNotRunning'
         '422':
           $ref: '#/components/responses/HTTP422'
   /api/streams/{name}/rebuild-catalog:
@@ -8338,13 +8371,148 @@ components:
           minimum: 0
           format: int64
           description: Unix milliseconds
+    VideoTranscode:
+      type: object
+      description: To change a stream, send all transcoding settings you want to keep. A partial object replaces
+        the existing one. Omitting mode disables transcoding.
+      properties:
+        mode:
+          type: string
+          enum:
+          - none
+          - h264
+          - hevc
+          default: none
+        encoder:
+          type: string
+          default: auto
+        resolution:
+          type: string
+          default: source
+        device:
+          anyOf:
+          - type: string
+          - type: 'null'
+        rateControl:
+          type: string
+          enum:
+          - auto
+          - cbr
+          - vbr
+          default: auto
+          description: Both cbr and vbr require bitrateKbps.
+        bitrateKbps:
+          anyOf:
+          - type: integer
+            minimum: 32
+            maximum: 1000000
+          - type: 'null'
+        fps:
+          anyOf:
+          - type: number
+            minimum: 1
+            maximum: 240
+          - type: 'null'
+        deinterlace:
+          type: string
+          enum:
+          - 'off'
+          - 'on'
+          - on_double_rate
+          - adaptive
+          - adaptive_double_rate
+          default: 'off'
+        fieldOrder:
+          type: string
+          enum:
+          - auto
+          - tff
+          - bff
+          default: auto
+        crf:
+          type: integer
+          minimum: 0
+          maximum: 51
+          default: 23
+        preset:
+          type: string
+        profile:
+          anyOf:
+          - type: string
+          - type: 'null'
+        level:
+          anyOf:
+          - type: string
+          - type: 'null'
+        refs:
+          anyOf:
+          - type: integer
+            minimum: 1
+            maximum: 16
+          - type: 'null'
+        bFrames:
+          anyOf:
+          - type: integer
+            minimum: 0
+            maximum: 4
+          - type: 'null'
+        gopSeconds:
+          anyOf:
+          - type: number
+            minimum: 0.1
+            maximum: 60
+          - type: 'null'
+        overlays:
+          type: array
+          maxItems: 8
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              path:
+                type: string
+              horizontalAlign:
+                type: string
+              verticalAlign:
+                type: string
+              offsetX:
+                type: integer
+              offsetY:
+                type: integer
+              widthPercent:
+                type: number
+              heightPercent:
+                anyOf:
+                - type: number
+                - type: 'null'
+              opacity:
+                type: number
+            required:
+            - path
+      if:
+        required:
+        - rateControl
+        properties:
+          rateControl:
+            enum:
+            - cbr
+            - vbr
+      then:
+        required:
+        - bitrateKbps
+        properties:
+          bitrateKbps:
+            type: integer
     Stream:
       type: object
       properties:
         name:
           type: string
         displayName:
-          type: string
+          anyOf:
+          - type: string
+          - type: 'null'
         running:
           type: boolean
         ingestActive:
@@ -8359,7 +8527,7 @@ components:
           type: string
         retentionDays:
           anyOf:
-          - type: integer
+          - type: number
             minimum: 0
           - type: string
           - type: 'null'
@@ -8375,6 +8543,8 @@ components:
           type: boolean
         jpegEnabled:
           type: boolean
+        videoTranscode:
+          $ref: '#/components/schemas/VideoTranscode'
     StreamChanges:
       type: object
       minProperties: 1
@@ -8383,7 +8553,7 @@ components:
           type: boolean
         retentionDays:
           anyOf:
-          - type: integer
+          - type: number
             minimum: 0
           - type: string
           - type: 'null'
@@ -8500,32 +8670,7 @@ components:
           maximum: 30
           description: Nonzero gain requires a compatible source with aac or add_aac.
         videoTranscode:
-          type: object
-          properties:
-            mode:
-              type: string
-            profile:
-              type: string
-            level:
-              type: string
-            fps:
-              type: number
-            refs:
-              type: integer
-            bFrames:
-              type: integer
-            rateControl:
-              type: string
-              enum:
-              - cbr
-              - vbr
-            bitrateKbps:
-              type: integer
-              minimum: 1
-            deinterlace:
-              type: boolean
-            fieldOrder:
-              type: string
+          $ref: '#/components/schemas/VideoTranscode'
         rtspTransport:
           type: string
         rtspOutput:
@@ -8621,7 +8766,7 @@ components:
           type: boolean
         retentionDays:
           anyOf:
-          - type: integer
+          - type: number
             minimum: 0
           - type: string
           - type: 'null'
@@ -8738,32 +8883,7 @@ components:
           maximum: 30
           description: Nonzero gain requires a compatible source with aac or add_aac.
         videoTranscode:
-          type: object
-          properties:
-            mode:
-              type: string
-            profile:
-              type: string
-            level:
-              type: string
-            fps:
-              type: number
-            refs:
-              type: integer
-            bFrames:
-              type: integer
-            rateControl:
-              type: string
-              enum:
-              - cbr
-              - vbr
-            bitrateKbps:
-              type: integer
-              minimum: 1
-            deinterlace:
-              type: boolean
-            fieldOrder:
-              type: string
+          $ref: '#/components/schemas/VideoTranscode'
         rtspTransport:
           type: string
         rtspOutput:
@@ -8892,6 +9012,10 @@ components:
           type: string
         settings:
           type: object
+          additionalProperties: true
+          properties:
+            videoTranscode:
+              $ref: '#/components/schemas/VideoTranscode'
         revision:
           type: string
         streams:
@@ -8908,7 +9032,7 @@ components:
               type: boolean
             retentionDays:
               anyOf:
-              - type: integer
+              - type: number
                 minimum: 0
               - type: string
               - type: 'null'
@@ -9025,32 +9149,7 @@ components:
               maximum: 30
               description: Nonzero gain requires a compatible source with aac or add_aac.
             videoTranscode:
-              type: object
-              properties:
-                mode:
-                  type: string
-                profile:
-                  type: string
-                level:
-                  type: string
-                fps:
-                  type: number
-                refs:
-                  type: integer
-                bFrames:
-                  type: integer
-                rateControl:
-                  type: string
-                  enum:
-                  - cbr
-                  - vbr
-                bitrateKbps:
-                  type: integer
-                  minimum: 1
-                deinterlace:
-                  type: boolean
-                fieldOrder:
-                  type: string
+              $ref: '#/components/schemas/VideoTranscode'
             rtspTransport:
               type: string
             rtspOutput:
@@ -9419,6 +9518,66 @@ components:
       - name
       - source
   responses:
+    ExportUnavailable:
+      description: No usable video in the selected interval (JSON) or watermark could not be applied (text).
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
+                enum:
+                - archive_no_usable_video
+              message:
+                type: string
+            required:
+            - error
+            - message
+        text/plain:
+          schema:
+            type: string
+          example: Unable to watermark this archive
+    ExportBusy:
+      description: The DVR is busy exporting video. Wait for the indicated number of seconds before retrying.
+      headers:
+        Retry-After:
+          description: Delay in seconds
+          schema:
+            type: integer
+            minimum: 0
+          example: 5
+      content:
+        text/plain:
+          schema:
+            type: string
+          example: Archive export is busy
+    ExportTimeout:
+      description: The export timed out. Request a shorter interval.
+      content:
+        text/plain:
+          schema:
+            type: string
+          example: Archive export timed out
+    CatalogJobNotRunning:
+      description: The catalog job is no longer running. Check its current status.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
+                enum:
+                - storage_catalog_job_not_running
+              jobId:
+                type: string
+            required:
+            - error
+            - jobId
+          example:
+            error: storage_catalog_job_not_running
+            jobId: job-1
     HTTP400:
       description: Malformed request or invalid parameter
     HTTP401:

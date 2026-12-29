@@ -199,7 +199,8 @@ paths:
       - PortalHeader: []
       - ApiHeader: []
       - BrowserSession: []
-      description: Если запрошена синхронизация, проверьте sync.ok и sync.message даже при успешном HTTP-ответе.
+      description: Укажите displayName или dvrStreamName. По умолчанию действует режим managed, для которого нужен непустой sourceUrl. Для существующего потока выберите read_only.
+        Если запрошена синхронизация, проверьте sync.ok и sync.message даже при успешном HTTP-ответе.
       requestBody:
         required: true
         content:
@@ -285,7 +286,8 @@ paths:
       - PortalHeader: []
       - ApiHeader: []
       - BrowserSession: []
-      description: Если запрошена синхронизация, проверьте sync.ok и sync.message даже при успешном HTTP-ответе.
+      description: При blocked=true в режиме managed успешная синхронизация отключает поток на DVR и прерывает запись. Для ограничения доступа отдельных пользователей измените их группы.
+        Если запрошена синхронизация, проверьте sync.ok и sync.message даже при успешном HTTP-ответе.
       parameters:
       - in: path
         name: camera
@@ -332,7 +334,8 @@ paths:
       - PortalHeader: []
       - ApiHeader: []
       - BrowserSession: []
-      description: Если запрошена синхронизация, проверьте sync.ok и sync.message даже при успешном HTTP-ответе.
+      description: При blocked=true в режиме managed успешная синхронизация отключает поток на DVR и прерывает запись. Для ограничения доступа отдельных пользователей измените их группы.
+        Если запрошена синхронизация, проверьте sync.ok и sync.message даже при успешном HTTP-ответе.
       parameters:
       - in: path
         name: camera
@@ -2687,7 +2690,8 @@ paths:
         required: false
         schema:
           type: string
-        description: Строка поиска
+        description: Поиск по части действия, подробностей или логина. Сверьте camera_id или полное имя потока в events[].details.
+        example: entrance-01
       - in: query
         name: page
         required: false
@@ -2932,6 +2936,22 @@ components:
           anyOf:
           - type: object
           - type: 'null'
+    DvrControlMode:
+      type: string
+      enum:
+      - managed
+      - read_only
+    CameraServerSelection:
+      type: string
+      enum:
+      - manual
+      - auto
+    ArchiveVideoTimelineRepairMode:
+      type: string
+      enum:
+      - auto
+      - always
+      - 'off'
     Camera:
       type: object
       properties:
@@ -2940,10 +2960,7 @@ components:
         dvrStreamName:
           type: string
         dvrControlMode:
-          type: string
-          enum:
-          - managed
-          - read_only
+          $ref: '#/components/schemas/DvrControlMode'
           description: Для managed нужен адрес источника. Режим read_only связывает камеру с существующим потоком.
         serverId:
           anyOf:
@@ -2951,10 +2968,7 @@ components:
             minimum: 1
           - type: 'null'
         serverSelection:
-          type: string
-          enum:
-          - manual
-          - auto
+          $ref: '#/components/schemas/CameraServerSelection'
         sourceUrl:
           type: string
         groupIds:
@@ -2965,6 +2979,7 @@ components:
           uniqueItems: true
         blocked:
           type: boolean
+          description: В режиме managed при успешной синхронизации блокировка отключает поток на DVR и останавливает запись. В режиме read_only блокировка действует только в Portal.
         latitude:
           anyOf:
           - type: number
@@ -2996,6 +3011,11 @@ components:
           anyOf:
           - type: string
           - type: 'null'
+        directArchiveVideoTimelineRepairMode:
+          anyOf:
+          - $ref: '#/components/schemas/ArchiveVideoTimelineRepairMode'
+          - type: 'null'
+          description: Коррекция временных меток видео в архиве. Значение null означает, что действует настройка DVR.
         timelapseEnabled:
           type: boolean
         timelapseFramesPerHour:
@@ -3022,6 +3042,7 @@ components:
           - type: string
           - type: 'null'
         eventArchiveMaxBytes:
+          description: Лимит хранения записей с событиями в байтах. Значение null означает, что индивидуальный лимит не задан.
           anyOf:
           - type: integer
             format: int64
@@ -3050,35 +3071,56 @@ components:
           - type: string
           - type: 'null'
     NewCamera:
+      description: По умолчанию действует режим managed, для которого нужен адрес источника. Режим read_only связывает камеру с существующим потоком.
+      oneOf:
+      - $ref: '#/components/schemas/ManagedCamera'
+      - $ref: '#/components/schemas/ReadOnlyCamera'
+    ManagedCamera:
+      allOf:
+      - $ref: '#/components/schemas/CameraInput'
+      - type: object
+        required:
+        - sourceUrl
+        properties:
+          dvrControlMode:
+            type: string
+            enum:
+            - managed
+          sourceUrl:
+            type: string
+            pattern: '\S'
+    ReadOnlyCamera:
+      allOf:
+      - $ref: '#/components/schemas/CameraInput'
+      - type: object
+        required:
+        - dvrControlMode
+        properties:
+          dvrControlMode:
+            type: string
+            enum:
+            - read_only
+    CameraInput:
+      description: Укажите displayName или dvrStreamName.
       type: object
-      anyOf:
-      - required:
-        - dvrStreamName
-      - required:
-        - displayName
+      allOf:
+      - anyOf:
+        - required:
+          - dvrStreamName
+        - required:
+          - displayName
       properties:
         displayName:
           type: string
         dvrStreamName:
           type: string
-        dvrControlMode:
-          type: string
-          enum:
-          - managed
-          - read_only
-          description: Для managed нужен адрес источника. Режим read_only связывает камеру с существующим потоком.
         serverId:
           anyOf:
           - type: integer
             minimum: 1
           - type: 'null'
         serverSelection:
-          type: string
-          enum:
-          - manual
-          - auto
-        sourceUrl:
-          type: string
+          $ref: '#/components/schemas/CameraServerSelection'
         groupIds:
           type: array
           items:
@@ -3087,6 +3129,7 @@ components:
           uniqueItems: true
         blocked:
           type: boolean
+          description: В режиме managed при успешной синхронизации блокировка отключает поток на DVR и останавливает запись. В режиме read_only блокировка действует только в Portal.
         latitude:
           anyOf:
           - type: number
@@ -3118,6 +3161,11 @@ components:
           anyOf:
           - type: string
           - type: 'null'
+        directArchiveVideoTimelineRepairMode:
+          anyOf:
+          - $ref: '#/components/schemas/ArchiveVideoTimelineRepairMode'
+          - type: 'null'
+          description: Коррекция временных меток видео в архиве. Значение null означает, что действует настройка DVR.
         timelapseEnabled:
           type: boolean
         timelapseFramesPerHour:
@@ -3135,11 +3183,26 @@ components:
         watermarkIntensity:
           type: integer
         eventArchiveMaxMb:
-          type: integer
-          minimum: 0
+          anyOf:
+          - type: number
+            minimum: 0
+          - type: string
+            maxLength: 0
+          - type: 'null'
+          description: Лимит хранения записей с событиями в МиБ. При передаче обоих полей имеет приоритет над eventArchiveMaxBytes. Для сброса передайте null или пустую строку.
+          example: 2.5
+        eventArchiveMaxBytes:
+          anyOf:
+          - type: integer
+            format: int64
+            minimum: 0
+          - type: string
+            maxLength: 0
+          - type: 'null'
+          description: Лимит в байтах вместо eventArchiveMaxMb. Для сброса передайте null или пустую строку.
         sync:
           type: boolean
-          description: Запросить синхронизацию с DVR.
+          description: Значение false сохраняет изменения в Portal без синхронизации с DVR.
         skipSync:
           type: boolean
     CameraChanges:
@@ -3151,10 +3214,7 @@ components:
         dvrStreamName:
           type: string
         dvrControlMode:
-          type: string
-          enum:
-          - managed
-          - read_only
+          $ref: '#/components/schemas/DvrControlMode'
           description: Для managed нужен адрес источника. Режим read_only связывает камеру с существующим потоком.
         serverId:
           anyOf:
@@ -3162,10 +3222,7 @@ components:
             minimum: 1
           - type: 'null'
         serverSelection:
-          type: string
-          enum:
-          - manual
-          - auto
+          $ref: '#/components/schemas/CameraServerSelection'
         sourceUrl:
           type: string
         groupIds:
@@ -3176,6 +3233,7 @@ components:
           uniqueItems: true
         blocked:
           type: boolean
+          description: В режиме managed при успешной синхронизации блокировка отключает поток на DVR и останавливает запись. В режиме read_only блокировка действует только в Portal.
         latitude:
           anyOf:
           - type: number
@@ -3207,6 +3265,11 @@ components:
           anyOf:
           - type: string
           - type: 'null'
+        directArchiveVideoTimelineRepairMode:
+          anyOf:
+          - $ref: '#/components/schemas/ArchiveVideoTimelineRepairMode'
+          - type: 'null'
+          description: Коррекция временных меток видео в архиве. Значение null означает, что действует настройка DVR.
         timelapseEnabled:
           type: boolean
         timelapseFramesPerHour:
@@ -3224,11 +3287,26 @@ components:
         watermarkIntensity:
           type: integer
         eventArchiveMaxMb:
-          type: integer
-          minimum: 0
+          anyOf:
+          - type: number
+            minimum: 0
+          - type: string
+            maxLength: 0
+          - type: 'null'
+          description: Лимит хранения записей с событиями в МиБ. При передаче обоих полей имеет приоритет над eventArchiveMaxBytes. Для сброса передайте null или пустую строку.
+          example: 2.5
+        eventArchiveMaxBytes:
+          anyOf:
+          - type: integer
+            format: int64
+            minimum: 0
+          - type: string
+            maxLength: 0
+          - type: 'null'
+          description: Лимит в байтах вместо eventArchiveMaxMb. Для сброса передайте null или пустую строку.
         sync:
           type: boolean
-          description: Запросить синхронизацию с DVR.
+          description: Значение false сохраняет изменения в Portal без синхронизации с DVR.
         skipSync:
           type: boolean
     CameraSaved:
@@ -3556,6 +3634,7 @@ components:
           type: string
         details:
           type: string
+          description: Для archive.download строка содержит camera_id, stream, начало интервала from в секундах Unix и длительность duration в секундах.
         actorUserId:
           anyOf:
           - type: integer

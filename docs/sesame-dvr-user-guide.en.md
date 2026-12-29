@@ -394,25 +394,20 @@ The selected stream card and header display:
 - archive state and latest-segment delay;
 - retention period.
 
-If a stream is enabled but does not record an archive, first check `Logs`,
-`FFprobe info`, `Monitoring`, and RTSP URL availability from the server.
+If a stream is enabled but not recording, open the stream and check
+`Stream log` and `Diagnostics → ffprobe info`. Check storage under
+`Monitoring`. For RTSP, also verify that the server can reach the camera URL.
 
 ## Live and Archive Playback
 
 ### Embedded Player
 
-The `Monitor` tab in `Streams` displays the embedded player for the selected
-camera. It supports:
+Under `Streams`, select a camera and open the `HLS` tab.
+Use the embedded player to watch live or recorded video.
 
-- live playback;
-- switching to an archive time;
-- an archive timeline;
-- ONVIF event markers on the timeline;
-- motion-only archive playback;
-- timelapse archive playback when enabled for the stream;
-- timeline zoom control;
-- navigation to a selected time;
-- MP4 fragment export.
+- Select a time on the timeline or jump to an ONVIF event marker. Zoom in or out to adjust the time scale.
+- To review footage quickly, play only intervals with motion or select timelapse if it is enabled for the stream.
+- To save a clip, select an interval and download the recording as MP4.
 
 By default, archive HLS in the embedded player remains a finite VOD playlist to
 preserve the behavior of existing external embeds. New integrations can enable
@@ -719,8 +714,8 @@ For API examples, PromQL, and alert rules, see the
 
 ### Logs
 
-The `Logs` section contains the general event log. A separate `Logs` tab on the
-stream card contains ingest/ffmpeg logs for the selected camera.
+The `Logs` section shows server events. To see ingest and FFmpeg messages
+for one camera, select the stream and open the `Stream log` tab.
 
 Common problem indicators:
 
@@ -1119,8 +1114,8 @@ Check that:
 
 - the stream is enabled and running;
 - the RTSP URL is accessible from the server;
-- the selected stream's `Logs` tab does not report an error;
-- `FFprobe info` succeeds;
+- the `Stream log` tab for the selected stream shows no errors;
+- the check under `Diagnostics → ffprobe info` succeeds;
 - the licensed stream limit is not exceeded;
 - the storage volume has free space and is online;
 - the journal does not report `archive stale`;

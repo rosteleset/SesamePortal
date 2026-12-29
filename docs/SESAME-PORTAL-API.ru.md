@@ -220,7 +220,9 @@ curl --fail-with-body --silent --show-error \
 - `displayName` — уникальное название в Portal. Допустимы `display_name` и `name`. Если название не задано при создании, используется имя потока.
 - `dvrStreamName` — техническое имя длиной до 128 символов. Первый символ — латинская буква или цифра. Далее допустимы также `.`, `-` и `_`. При создании без этого поля Portal формирует имя из названия. Проверьте результат в `camera.dvrStreamName`.
 - Для привязки к определённому серверу используйте `serverId` и `serverSelection: "manual"`. Если при создании пропустить ID, Portal выбирает один из незаблокированных серверов в режиме `auto`. Проверьте `camera.serverId`.
-- `groupIds` заменяет группы камеры. При обновлении без этого поля группы сохраняются. `blocked` закрывает доступ в Portal. В режиме `read_only` запись на DVR при этом может продолжаться.
+- `groupIds` заменяет группы камеры. При обновлении без этого поля группы сохраняются.
+
+**Блокировка камеры может остановить запись.** При `blocked=true` Portal закрывает доступ к камере. В режиме `managed` успешная синхронизация также отключает поток на DVR и прерывает запись. В режиме `read_only` настройки потока и запись на DVR остаются без изменений. Чтобы ограничить просмотр отдельным пользователям и сохранить запись, измените их права через группы.
 
 ### Параметры записи и просмотра
 
@@ -233,8 +235,8 @@ curl --fail-with-body --silent --show-error \
 | `eventArchiveRetentionEnabled` | `event_archive_retention_enabled` | Дополнительное хранение фрагментов с событиями. |
 | `eventArchiveMaxAge` | `event_archive_max_age` | Дополнительный срок, например `7d`. |
 | `eventArchiveMaxDuration` | `event_archive_max_duration` | Ограничение длительности фрагментов в сумме, например `6h`. |
-| `eventArchiveMaxMb` | `event_archive_max_mb` | Лимит размера. 1 единица равна 1 048 576 байтам. `null` или пустая строка снимает индивидуальное значение. |
-| `eventArchiveMaxBytes` | `event_archive_max_bytes` | Альтернатива в байтах. Именно это поле возвращается в карточке. |
+| `eventArchiveMaxMb` | `event_archive_max_mb` | Лимит в МиБ. Допустимы дробные значения, например `2.5` (2 621 440 байт). Для снятия лимита передайте `null` или пустую строку. |
+| `eventArchiveMaxBytes` | `event_archive_max_bytes` | Тот же лимит в целых байтах. Укажите один из двух параметров. Если передать оба, Portal использует `eventArchiveMaxMb`. В ответе лимит указан в байтах. |
 | `webrtcFastStart` | `webrtc_fast_start` | Быстрый запуск WebRTC. |
 | `timelapseEnabled` | `timelapse_enabled` | Запись таймлапса. |
 | `timelapseFramesPerHour` | `timelapse_frames_per_hour` | Кадров в час, по умолчанию 60. |
@@ -436,7 +438,9 @@ curl --fail-with-body --silent --show-error --get \
   --data-urlencode "q=entrance-01" "$API/audit"
 ```
 
-Событие `archive.download` подтверждает разрешение запроса обычного архивного MP4. Передача файла может завершиться ошибкой и после этого. Для таймлапса и токена клиента RBT такое событие не создаётся. Поля `from` и `duration` относятся к запрошенному интервалу, IP может принадлежать DVR или прокси. [Проверка выгрузки](user-manual/index.html#export-watermark).
+Запрос с `q=entrance-01` найдёт и `entrance-010`. В строке `events[].details` каждого события проверьте `camera_id` или полное имя потока `stream=entrance-01`. В той же строке `from` задаёт начало запрошенного интервала в секундах Unix, а `duration` — длительность в секундах. IP-адрес может принадлежать DVR или прокси.
+
+Событие `archive.download` подтверждает, что Portal разрешил выгрузку обычного архивного MP4. Передача файла может завершиться ошибкой и после этого. Для таймлапса и токена клиента RBT такое событие не создаётся. [Проверка выгрузки](user-manual/index.html#export-watermark).
 
 Для входов используйте `auth.login` и `auth.login_failed`. Для видеостен — `video_wall.create`, `video_wall.update` и `video_wall.delete`.
 
