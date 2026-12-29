@@ -4349,6 +4349,7 @@ document.addEventListener('DOMContentLoaded', () => {
 <span id="cb16-4"><a href="#cb16-4" aria-hidden="true" tabindex="-1"></a>  <span class="ex">jq</span> <span class="st">&#39;{cameraId, dvrStreamName, formats: (.urls | keys)}&#39;</span></span></code></pre></div>
 <p>Для <a href="#embed-player">встраивания плеера</a> используйте <code>urls.embed</code>, для прямого HLS — <code>urls.hls</code>, для WebRTC — <code>urls.whep</code>. Наличие ссылки в ответе ещё не подтверждает, что соответствующий выход включён на DVR.</p>
 <p><strong>Получатель ссылки получает права переданного токена.</strong> Для встроенного модуля Portal вызывайте этот метод в текущем сеансе пользователя, без заголовка со статическим токеном. При ненулевом лимите сеансов запрос ссылок со статическим токеном вернёт <code>403 session_required</code>.</p>
+<p>При ответе Portal <code>401</code> проверьте, что в <code>PORTAL_TOKEN</code> передан действующий статический токен пользователя портала. Для метода <code>playback</code> ответ <code>404</code> означает, что камера не найдена или недоступна пользователю, а <code>409</code> — что невозможно сформировать ссылку. Проверьте адрес и блокировку DVR в Portal.</p>
 </section>
 <section id="api-examples-4-сверьте-состояние-на-dvr" class="level4" data-translation="api-examples-4-check-the-stream-on-the-dvr">
 <h4 data-translation="api-examples-4-check-the-stream-on-the-dvr">4. Сверьте состояние на DVR</h4>
@@ -4364,8 +4365,8 @@ document.addEventListener('DOMContentLoaded', () => {
 <span id="cb17-4"><a href="#cb17-4" aria-hidden="true" tabindex="-1"></a>  <span class="ex">jq</span> <span class="st">&#39;.streams[] | select(.name == &quot;demo-entrance&quot;) |</span></span>
 <span id="cb17-5"><a href="#cb17-5" aria-hidden="true" tabindex="-1"></a><span class="st">      {name, enabled, running, archiveEnabled}&#39;</span></span></code></pre></div>
 <p>Значение <code>enabled: true</code> означает, что поток включён, <code>running: true</code> — что приём запущен. При <code>archiveEnabled: true</code> запись разрешена. <a href="#recording-monitoring">Проверьте свежесть архива</a>, чтобы убедиться, что новые записи действительно появляются.</p>
-<p>Если Portal отвечает <code>401</code>, проверьте тип токена и не был ли он отозван. Для метода <code>playback</code> ответ <code>404</code> означает, что камера не найдена или недоступна пользователю, а <code>409</code> — что невозможно сформировать ссылку. Проверьте адрес и блокировку DVR в Portal.</p>
-<p>Остальные методы приведены в справочниках <a href="https://github.com/rosteleset/SesamePortal/blob/main/docs/SESAME-PORTAL-API.ru.md">API SesamePortal</a> и <a href="https://github.com/rosteleset/SesamePortal/blob/main/docs/sesame-dvr-api.ru.md">API SesameDVR</a>.</p>
+<p>Если запрос к <code>/api/streams</code> вернул <code>401</code>, проверьте токен управления <code>DVR_TOKEN</code>. При <code>403</code> проверьте, разрешён ли доступ к управлению с этого узла.</p>
+<p>Остальные методы приведены в справочниках <a href="https://rosteleset.github.io/SesamePortal/api/portal/">API SesamePortal</a> и <a href="https://rosteleset.github.io/SesamePortal/api/dvr/">API SesameDVR</a>.</p>
 </section>
 </section>
 <section id="video-analytics" class="level3">

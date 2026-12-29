@@ -65,7 +65,7 @@ The full administrator list (`filter=all` without `scope=accessible` or group fi
 
 ### GET /api/portal/v1/cameras/{id}/playback
 
-Use the ID from `cameras[].id`. This endpoint accepts only a positive numeric ID.
+Send this request to **SesamePortal**. Replace `{id}` with the positive numeric ID from `cameras[].id`. The response includes the stream name in `dvrStreamName` and complete **SesameDVR** URLs in `urls`. Use these URLs as returned, without prepending the Portal address or `/api/portal/v1`.
 
 ```bash
 curl --fail-with-body --silent --show-error \
@@ -444,7 +444,7 @@ Use `auth.login` and `auth.login_failed` for sign-ins. For video walls, look for
 
 ### GET /api/sesamedvr/auth
 
-**SesameDVR** calls this endpoint before serving media, previews or PTZ controls. An application opening a camera for a user should call `GET /api/portal/v1/cameras/{id}/playback`.
+**SesameDVR** sends this request to **SesamePortal** before serving video, previews or PTZ controls. An application opening a camera for a user should [request playback URLs](#get-apiportalv1camerasidplayback).
 
 Configure `https://portal.example.org/api/sesamedvr/auth` as the DVR authorization endpoint. The callback carries a playback token in the query string. Use HTTPS and exclude query strings from logs.
 
@@ -482,7 +482,7 @@ Portal checks the user, session restrictions and camera access. With a session l
 - **HLS.** With IP restrictions, enable `segmentTokenAuthEnabled` and segment checks on the DVR. For `hls` and `failover`, Portal expects `protected_segments=1`. A session limit alone does not require this when the IP list is empty. Allow for [HLS authorization caching](sesame-dvr-api.en.md#hls-segment-access).
 - **WebRTC and RTSP.** With IP or session restrictions, the DVR must send `supports_session_recheck=1`. With no restrictions, older servers may check access only when connecting. If a recheck fails, the DVR closes the connection. Previously downloaded video remains available to the client.
 - **PTZ.** For `proto=ptz`, Portal returns the permission and a stable user ID. With `hideArchive=true`, it also sends `allowed_dvr_ranges: []`. The DVR checks camera support, stream settings, license and queue ownership.
-- **Hidden archive.** Responses to `playback_info.json`, `recording_status.json`, `timeline_ranges.json`, `motion_events.json` and `timelapse_segments.json` may return `200` with a disabled archive or no intervals. Direct archive HLS requests and MP4 exports return `403`.
+- **Hidden archive.** The DVR may return `200` for `playback_info.json`, `recording_status.json`, `timeline_ranges.json`, `motion_events.json` and `timelapse_segments.json`. The response shows the archive as disabled or contains no intervals. For direct archive HLS requests and MP4 exports, the DVR returns `403`.
 
 #### Image link over the video
 
@@ -515,7 +515,7 @@ When watermarking is off or the user is exempt, a regular authorized export rece
 
 ## How Portal calls the DVR
 
-Portal uses the server's management token in `X-Management-Token` when calling the DVR. That credential is for Portal-to-DVR operations only. The Portal user's static token authenticates client requests to Portal.
+**SesamePortal sends the following requests to SesameDVR** using the DVR management token in `X-Management-Token`. To manage cameras through Portal, use the [Portal endpoints](#managing-cameras) and a Portal user token with the required permissions.
 
 | Task | DVR operations |
 | --- | --- |

@@ -12,7 +12,6 @@ Use the API to embed live video, find a recording by event, export a clip or man
 | --- | --- |
 | DVR address and a management token | Call `GET /api/streams` from your server application. The DVR must allow remote management for remote clients. |
 | A stream name and playback access | Open `GET /{name}/embed.html` or request `GET /{name}/playback_info.json`. Include the playback token if required. |
-| A SesamePortal account | Get the [camera URLs](SESAME-PORTAL-API.en.md#get-apiportalv1camerasidplayback) from `GET /api/portal/v1/cameras/{id}/playback` on the **Portal** server. Use `urls.embed` or `urls.hls`. The DVR stream name is in `dvrStreamName`. |
 | A metrics collector | `GET /metrics` has its [own access settings (Russian)](prometheus-metrics-endpoint.ru.md). |
 
 Set `DVR_TOKEN` (management) and `VIEW_TOKEN` (playback) in your environment as needed. Use HTTPS. Send the management token only from a trusted application in the `Authorization: Bearer …` or `X-Management-Token` header. Keep it out of page scripts, player URLs and logs.
@@ -46,7 +45,7 @@ In the `200 OK` response, find the stream in the `streams` array. The examples b
 
 - Replace placeholders in braces with values. For example, `/api/streams/{name}` becomes `/api/streams/entrance-01`. URL-encode each path and query parameter.
 - Use `Content-Type: application/json` for JSON. For uploads, send the file bytes with the appropriate media type. Responses may contain extra fields. Treat `0`, `null` and an absent field as distinct values.
-- For protected playback, add `?token=…` or `&token=…` if the URL already has parameters. Preserve any parameters in URLs returned by Portal. Keep these links private. See [playback authorization](#playback-authorization).
+- For a protected stream, pass the playback token in the `token` query parameter. Keep the other parameters intact and the URL private. See [playback authorization](#playback-authorization).
 - The tables omit tokens for clarity. The examples use `1780300920` for June 1, 2026 at 08:02:00 UTC. Replace this with a time from your archive.
 
 | Where a time is used | Units |
@@ -60,19 +59,20 @@ In the `200 OK` response, find the stream in the `streams` array. The examples b
 
 ### Embed a camera on your page
 
-Set the player’s `iframe.src` to `urls.embed` from Portal or build the URL using the DVR address. If your application already has a URL, change only the parameters you need.
+Add `<iframe id="camera"></iframe>` to your page. Build the player URL from the SesameDVR address and the stream name. This example opens a recording from `entrance-01` on a stream that allows playback without a token.
 
 ```js
-const player = new URL(urls.embed)
+const player = new URL("https://dvr.example.org/entrance-01/embed.html")
+player.searchParams.set("dvr", "true")
 player.searchParams.set("from", "1780300920")
 document.querySelector("#camera").src = player.href
 ```
 
-To open a specific time, the recording must exist and the viewer must have archive access. For live playback, omit `from`. Player settings control the interface. The server checks access rights.
+For a protected stream, call `player.searchParams.set("token", viewToken)` with the playback token before setting `src`. Omit `from` for live video. Archive playback requires a recording at the requested time and permission to view it.
 
 | Parameter for `GET /{name}/embed.html` | Effect |
 | --- | --- |
-| `dvr=true` or `dvr=false` | Request archive controls or live video only. Preserve restrictions in links from Portal. |
+| `dvr=true` or `dvr=false` | Show archive controls or limit the player to live video. The DVR checks archive permissions. |
 | `from` or `start` | Open the archive at a given time. Example — `/entrance-01/embed.html?dvr=true&from=1780300920`. |
 | `play_duration` | Requested playback window in seconds, up to 86,400. It does not restrict access. |
 | `autoplay=false` | Disable live autoplay. If `from` is set, the player requests the archive separately. |
@@ -88,7 +88,8 @@ Request `GET /{name}/playback_info.json` with the viewer’s credentials. For a 
 | URL | When to use it |
 | --- | --- |
 | `GET /{name}/live.m3u8` or `GET /{name}/index.m3u8` | Live HLS. For multiple quality variants the response is a master playlist. |
-| `GET /{name}/live.fmp4.m3u8` and `GET /{name}/live.ts.m3u8` | Request fMP4 or MPEG-TS explicitly where supported. The equivalent Portal URLs use `GET /{name}/index.fmp4.m3u8` and `GET /{name}/index.ts.m3u8`. |
+| `GET /{name}/live.fmp4.m3u8` or `GET /{name}/index.fmp4.m3u8` | Live HLS with fMP4 segments, where supported. The DVR serves both URLs. |
+| `GET /{name}/live.ts.m3u8` or `GET /{name}/index.ts.m3u8` | Live HLS with MPEG-TS segments, where supported. |
 | `GET /{name}/llhls.m3u8` | Low-latency live video in a compatible player when LL-HLS is enabled. |
 | `GET /{name}/mpegts` | Continuous MPEG-TS over HTTP, served as `video/mp2t` for VLC and set-top boxes. |
 | `GET /{name}/idr.m3u8` | Silent ECO playback. For archive playback, pass both `start` and `end`, up to 12 hours per request. Requires HLS and unencrypted video. |
@@ -129,11 +130,14 @@ The `200 video/mp4` response contains a single keyframe from the nearest recorde
 
 For the UTC path, use four digits for the year and two for each other component. The example above is `/entrance-01/2026/06/01/08/02/00-preview.mp4`.
 
-JPEG requires `jpegEnabled` and an available JPEG snapshot. If using Portal, add the time to `urls.previewMp4` and keep the token.
+JPEG requires `jpegEnabled` and an available JPEG snapshot.
+
+To display the MP4 preview, add `<video id="camera-preview" muted playsinline></video>` to the page. This example uses a stream that allows playback without a token.
 
 ```js
-const preview = new URL(urls.previewMp4)
+const preview = new URL("https://dvr.example.org/entrance-01/preview.mp4")
 preview.searchParams.set("time", "1780300920")
+document.querySelector("#camera-preview").src = preview.href
 ```
 
 For `400`, check the time format. For `403`, check playback permission and MP4 access. `404 Preview not found` means there was no suitable preview. For `415`, check the codec and encryption. Encrypted archives do not support MP4 previews. For `503`, retry after the interval in `Retry-After`.

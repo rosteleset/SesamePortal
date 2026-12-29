@@ -68,7 +68,13 @@ emit('assets/brand.svg', read(join(docs, '../public/assets/brand-mark.svg')))
 for (const lang of languages) {
   const en = lang === 'en'
   const manual = page('user-manual', lang)
-  const html = read(join(docs, 'user-manual', en ? 'index.en.html' : 'index.html'))
+  let html = read(join(docs, 'user-manual', en ? 'index.en.html' : 'index.html'))
+  // The standalone guide links to Pages. Use the bundled references when browsing offline.
+  for (const product of products) {
+    const target = api(product, lang)
+    const online = host + posix.dirname(target) + '/'
+    html = html.replaceAll('href="' + online + '"', 'href="' + link(manual, target) + '"')
+  }
   const header = '<header class="masthead">'
   assert(html.includes(header))
   const nav =
