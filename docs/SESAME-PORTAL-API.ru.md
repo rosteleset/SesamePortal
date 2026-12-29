@@ -1,820 +1,492 @@
-# SesamePortal External API
+# Внешний API SesamePortal
 
-Этот документ описывает публичный HTTP API SesamePortal для внешних
-интеграций. Основной namespace:
+[English](SESAME-PORTAL-API.en.md) · [API SesameDVR](sesame-dvr-api.ru.md) · [Руководство пользователя](user-manual/index.html) · [OpenAPI](openapi/sesame-portal.ru.openapi.yaml) · [Swagger UI](https://rosteleset.github.io/SesamePortal/api/portal/swagger.html)
 
-```text
-/api/portal/v1
-```
+Через SesamePortal приложение получает доступные пользователю камеры и ссылки на видео, управляет группами, серверами и правами. Плеер, кадры и записи отдаёт SesameDVR. Для просмотра достаточно учётной записи Portal с доступом к нужным камерам.
 
-Для интеграций используйте методы из этого справочника. Адреса HTML-страниц
-и обработчики форм веб-интерфейса могут меняться между версиями.
+[Быстрый старт](#быстрый-старт) · [Права](#роли-и-доступ) · [Камеры и запись](#управление-камерами) · [Пользователи и группы](#пользователи-и-группы) · [Видеостены](#персональные-настройки) · [Мониторинг](#мониторинг-и-аудит) · [Ошибки](#ошибки) · [Указатель методов](#указатель-методов)
 
-## Общие правила
-
-Базовый URL в примерах:
-
-```text
-https://portal.example.com
-```
-
-JSON API принимает один из способов аутентификации:
-
-```text
-Authorization: Bearer <static-token>
-```
-
-Также поддерживаются headers:
-
-```text
-X-Portal-Token: <static-token>
-X-Api-Token: <static-token>
-```
-
-Для запросов из браузера можно использовать session cookie `sesame_portal`.
-Для внешних интеграций рекомендуется static token пользователя.
-
-После обновления ранее выданные ссылки продолжают работать. Первый запрос
-со старым статическим токеном может занять больше времени. При переносе или
-восстановлении базы сохраните исходное значение `app_secret` из конфигурации
-Portal. Оно необходимо для проверки токенов.
-
-Daily playback tokens намеренно не принимаются JSON API. Они остаются только
-для playback/auth-backend сценариев SesameDVR.
-
-Для `video-walls` операции записи с session cookie требуют `X-CSRF-Token`
-(или JSON-поле `csrf`) из текущей HTML-сессии. При аутентификации static token
-CSRF не требуется. Остальные существующие JSON endpoints не используют CSRF.
-Все ответы JSON API возвращаются с:
-
-```text
-Content-Type: application/json; charset=utf-8
-Cache-Control: no-store
-```
-
-Формат ошибок единый:
-
-```json
-{
-  "error": {
-    "code": "validation_failed",
-    "message": "name is required"
-  }
-}
-```
-
-## Роли и доступ
-
-`admin`:
-
-- видит все камеры и все группы;
-- управляет пользователями, группами, DVR-серверами и камерами;
-- имеет доступ ко всем административным JSON endpoints.
-
-`user`:
-
-- видит только незаблокированные камеры из своих незаблокированных групп;
-- может читать доступные камеры и управлять своим избранным;
-- не может менять административные сущности.
-
-Ошибки доступа:
-
-| Условие | HTTP | `error.code` |
-| --- | --- | --- |
-| Нет session/static token | `401` | `unauthorized` |
-| Недостаточно прав | `403` | `forbidden` |
-| Сущность не найдена | `404` | `not_found` |
-| Конфликт с существующей сущностью | `409` | зависит от endpoint |
-| Невалидный JSON | `400` | `invalid_json` |
-| Ошибка валидации | `422` | `validation_failed` |
-| Метод не поддержан | `405` | `method_not_allowed` |
-
-## JSON API v1
-
-### Видеостены: /api/portal/v1/video-walls
-
-Эти JSON endpoints сохраняют раскладки, но не содержат команд активного
-воспроизведения. Общие seek/pause/speed/LIVE передаются открытым embed-плеерам
-через отдельный [браузерный протокол v1](VIDEO-WALL-PLAYBACK.md), без передачи
-токенов в сообщениях. При `hide_archive=1` архивное управление недоступно.
-
-Именованные персональные наборы камер. Все вошедшие пользователи могут создавать
-свои видеостены. Обычный пользователь читает/меняет только свои; администратор
-видит все. Чужой ID для обычного пользователя возвращает `404`, не раскрывая
-существование объекта. Владелец неизменяемый; создание всегда от имени текущего
-пользователя. Права камер определяются существующим наследованием групп.
-
-| Метод | Endpoint | Результат |
-| --- | --- | --- |
-| `GET` | `/video-walls` | `data: [...]`, `pagination`; параметры `page`, `pageSize` (1–100) |
-| `POST` | `/video-walls` | Создание, `201`, `data: {...}` |
-| `GET` | `/video-walls/{id}` | Одна видеостена, `200`, `data: {...}` |
-| `PUT`, `PATCH` | `/video-walls/{id}` | Обновление переданных полей, `200`, `data: {...}` |
-| `DELETE` | `/video-walls/{id}` | Удаление, `204`, без тела |
-
-В таблице endpoints указаны относительно `/api/portal/v1`.
-
-```bash
-curl -X POST 'https://portal.example.com/api/portal/v1/video-walls' \
-  -H 'Authorization: Bearer <static-token>' \
-  -H 'Content-Type: application/json' \
-  -d '{"name":"Входы и парковка","rows":2,"columns":2,"cameraIds":[17,42,105]}'
-```
-
-Поля: `name` (1–255 символов), `rows` и `columns` (целые 1–6, по умолчанию 3),
-`cameraIds` (упорядоченный непустой массив положительных ID без повторов).
-Число камер не должно превышать `rows * columns`, максимум 36.
-При обновлении пропущенные поля сохраняются. Все выбранные камеры должны быть
-доступны и выполняющему запрос, и владельцу видеостены, включая редактирование
-администратором. Блокированный DVR не может использоваться.
-
-Ответ содержит `id`, `userId`, `ownerLogin`, `name`, `rows`, `columns`,
-`cameraIds`, `createdAt`, `updatedAt`. `cameraIds` описывает сохранённые места:
-после удаления камеры или отзыва прав ID остаётся в раскладке, но UI не отдаёт
-плеер или название недоступной камеры. При сохранении такую камеру нужно убрать.
-Токены, RTSP URL и management credentials в ответ не включаются.
-
-Ошибки: `422 invalid_video_wall` с `reason` (`wall.invalidName`,
-`wall.invalidGrid`, `wall.invalidSelection`, `wall.cameraUnavailable`),
-`419 csrf_mismatch`, стандартные `401`, `404`, `405`.
-Создание, изменение и удаление записываются в audit как `video_wall.create`,
-`video_wall.update`, `video_wall.delete` с ID пользователя и IP.
-
-Для списков поддерживаются `q`, `page`, `pageSize`/`page_size`, если это
-применимо. `pageSize` ограничивается сервером, чтобы интеграция не могла
-случайно забрать слишком большой объём данных одним запросом.
-
-### GET /api/portal/v1
-
-Возвращает краткое описание API и список ресурсов. Не требует auth.
+## Быстрый старт
 
 ### GET /api/portal/v1/me
 
-Возвращает текущего пользователя.
+Задайте адрес портала и передайте статический токен пользователя в переменной окружения `PORTAL_TOKEN`. Его [выдаёт администратор](#статический-токен). Для запросов просмотра используйте токен пользователя с минимально необходимыми правами.
 
-Ответ:
+```bash
+PORTAL_URL='https://portal.example.org'
+API="$PORTAL_URL/api/portal/v1"
+curl --fail-with-body --silent --show-error \
+  -H "Authorization: Bearer $PORTAL_TOKEN" "$API/me"
+```
+
+При `200 OK` проверьте логин, роль и доступ к архиву. В примерах ответов показаны только значимые поля, токены заменены демонстрационными значениями.
 
 ```json
 {
   "user": {
-    "id": 1,
-    "login": "admin",
-    "role": "admin",
-    "blocked": false,
-    "hideArchive": false,
-    "hasStaticToken": true,
-    "groupIds": [1]
+    "id": 42, "login": "demo.viewer", "role": "user",
+    "blocked": false, "hideArchive": false, "ptzAllowed": true,
+    "hasStaticToken": true, "groupIds": [7]
   }
 }
 ```
 
-### GET /api/portal/v1/dashboard
-
-Admin only. Возвращает счётчики и настроенные SesameDVR servers вместе с
-последними сохранёнными метриками.
-
-### POST /api/portal/v1/dashboard
-
-Admin only. Обновляет метрики DVR-серверов. Если передать `serverId`, обновляет
-один сервер, иначе все незаблокированные.
-
-Payload:
-
-```json
-{ "serverId": 1 }
-```
-
-### /api/portal/v1/users
-
-Admin only.
-
-| Method | Endpoint | Описание |
-| --- | --- | --- |
-| `GET` | `/users` | Список пользователей. Query: `q`, `groupId` / `groupID` / `group_id`, `page`, `pageSize`. |
-| `POST` | `/users` | Создать пользователя. |
-| `GET` | `/users/{id}` | Получить пользователя с `groupIds`. |
-| `PATCH`/`PUT` | `/users/{id}` | Обновить пользователя. |
-| `DELETE` | `/users/{id}` | Удалить пользователя. |
-| `POST` | `/users/{id}/static-token` | Выпустить static token. Token показывается один раз. Если token уже был, он заменяется. |
-| `DELETE` | `/users/{id}/static-token` | Отозвать static token. |
-
-Query для списка:
-
-| Параметр | Описание |
-| --- | --- |
-| `q` | Регистронезависимый поиск по `login`, `role` или `adminComment`. |
-| `groupId`, `groupID`, `group_id` | Фильтрация пользователей по группе. Включает пользователей выбранной группы и всех её подгрупп. |
-| `page`, `pageSize` | Пагинация. |
-
-Операции со static token пишутся в audit: первый выпуск -
-`user.static_token.issue`, замена существующего token -
-`user.static_token.replace`, отзыв - `user.static_token.revoke`. Сам token в
-журнал не записывается.
-
-Payload создания/обновления:
-
-```json
-{
-  "login": "operator",
-  "password": "secret123",
-  "role": "user",
-  "blocked": false,
-  "hideArchive": false,
-  "skipMp4Watermark": false,
-  "ptzAllowed": false,
-  "playbackIpRanges": "",
-  "maxSessions": 0,
-  "adminComment": "видно только администраторам",
-  "groupIds": [1, 2, 3]
-}
-```
-
-При обновлении пустой или отсутствующий `password` оставляет текущий пароль.
-`adminComment` сохраняет внутренний комментарий администратора и возвращается
-только из admin-only endpoints `/api/portal/v1/users`.
-`playbackIpRanges` задаёт разрешённые для портала, API и просмотра адреса IPv4/IPv6 или сети CIDR
-строкой через пробел, запятую или перевод строки. Пустая строка снимает ограничение.
-При авторизации потока Portal сравнивает с этим списком верхнеуровневый параметр
-`ip` от DVR. При заданном списке отсутствующий или некорректный адрес даёт `403`.
-Для входа, восстановления cookie и защищённых запросов портал берёт `REMOTE_ADDR`.
-За обратным прокси нормализуйте его в nginx только для доверенных прокси.
-Клиентские заголовки не являются источником адреса для этой проверки.
-
-`maxSessions` задаёт число одновременных входов в браузере. Принимает
-целое число от 0. Значение по умолчанию `0` снимает ограничение. Вкладки
-одного профиля с общим сеансом занимают одно место.
-
-Уменьшение лимита оставляет действующие сеансы в силе. Например, при
-смене `2` на `1` можно [завершить один сеанс в карточке пользователя](user-manual/index.html#portal-sessions)
-и оставить второй. Новый вход с третьего устройства потребует завершить
-оба активных сеанса. Закрытие вкладки само по себе не освобождает место.
-Активность в Portal и разрешённые запросы просмотра продлевают сеанс.
-После 30 минут простоя место освобождается. Сохранённый вход может занять
-свободное место при следующем обращении.
-
-Выход и отзыв отдельного сеанса отменяют сохранённый вход на этом устройстве.
-Смена пароля и блокировка учётной записи затрагивают все устройства.
-Bearer для служебного API не занимает места, но подчиняется IP-списку. При
-ненулевом лимите для просмотра требуется действующий сеансовый токен.
-
-Для HLS (включая failover) при пустом IP-списке лимит сессий сам по себе
-не требует `segmentTokenAuthEnabled`: портал проверяет сессионный токен при
-авторизации плейлиста как для live, так и для архива. Если защита сегментов
-выключена, после отзыва сессии уже выданный плейлист может продолжать играть.
-При непустом IP-списке DVR должен подтвердить `protected_segments=1`; иначе
-портал отвечает `403 protected_segments_required`. Перед включением IP-списка
-обновите DVR и nginx-шаблон, настройте для камер `authBackend` портала и
-включите `segmentTokenAuthEnabled`.
-
-Для WebRTC/RTSP при пустом IP-списке и `maxSessions=0` старый DVR передаёт сессионный токен порталу
-без признака `supports_session_recheck` и получает прежний ответ `200 ok`.
-Это разрешение только при подключении: после выхода или отзыва уже открытый поток
-может продолжаться до разрыва. Новый DVR передаёт `supports_session_recheck=1`
-и получает разрешение с периодической перепроверкой, даже для пользователя без
-ограничений. Portal не выдаёт браузеру общий суточный токен в качестве замены.
-
-Для WebRTC/RTSP при заданном лимите сессий или IP-списке DVR должен
-поддерживать повторную проверку сеанса. Проверяется исходный IP запроса
-HTTP/RTSP. Адрес ICE-кандидата для этой проверки не используется.
-При `maxSessions=0` и пустом IP-списке для **статического** токена Portal
-не запрашивает периодическую проверку соединения.
-
-Portal применяет изменённые права при следующем запросе авторизации от DVR.
-Для HLS учитывайте [срок кеширования разрешений и проверку сегментов](sesame-dvr-api.ru.md#доступ-к-сегментам-hls).
-При отказе в продлении сеанса DVR закрывает соответствующее соединение
-WebRTC/RTSP. Уже загруженные данные остаются у клиента.
-
-`hideArchive=true` сохраняет доступ к эфиру. При авторизации через Portal
-DVR показывает архив как отключённый. Запросы архива по HLS и выгрузки
-MP4 запрещены. Для каждой новой выгрузки DVR запрашивает отдельное разрешение.
-
-`skipMp4Watermark=true` (alias `skip_mp4_watermark`) соответствует флажку
-«Не встраивать водяной знак при скачивании MP4» в настройках пользователя.
-Исключение действует для MP4 из архива и таймлапса со всех доступных пользователю
-камер. Оно не открывает доступ к архиву и не скрывает знак в плеере или на
-видеостене. По умолчанию `false` для новых и существующих пользователей.
-Если поле не передано при PATCH/PUT, значение сохраняется.
-
-Если передан `groupIds`, Portal полностью заменяет список групп пользователя
-указанным массивом id. Если `groupIds` отсутствует, членство пользователя в
-группах не меняется.
-
-`ptzAllowed` (alias `ptz_allowed`) задаёт разрешение PTZ. По умолчанию false
-для новых и существующих пользователей. Отсутствующее поле при PATCH/PUT
-сохраняет прежнее значение. Для роли `admin` PTZ разрешён независимо от флага,
-но блокировки пользователя/камеры и проверки доступа продолжают действовать.
-
-### /api/portal/v1/groups
-
-Admin only.
-
-| Method | Endpoint | Описание |
-| --- | --- | --- |
-| `GET` | `/groups` | Список групп. Query: `q`, `page`, `pageSize`. |
-| `POST` | `/groups` | Создать группу. |
-| `GET` | `/groups/{id}` | Получить группу с `userIds` и `cameraIds`. |
-| `PATCH`/`PUT` | `/groups/{id}` | Обновить группу. |
-| `DELETE` | `/groups/{id}` | Удалить группу. |
-| `GET` | `/groups/{id}/children` | Получить прямые подгруппы группы по group id. |
-| `POST` | `/groups/{id}/children` | Создать подгруппу внутри группы по group id. |
-| `GET` | `/groups/{id}/users` | Получить пользователей группы по group id. |
-| `PUT`/`PATCH` | `/groups/{id}/users` | Полностью заменить список пользователей группы. |
-| `POST` | `/groups/{id}/users` | Добавить пользователей в группу. |
-| `DELETE` | `/groups/{id}/users` | Удалить пользователей из группы. |
-| `GET` | `/groups/{id}/cameras` | Получить камеры группы по group id. |
-| `PUT`/`PATCH` | `/groups/{id}/cameras` | Полностью заменить список камер группы. |
-| `POST` | `/groups/{id}/cameras` | Добавить камеры в группу. |
-| `DELETE` | `/groups/{id}/cameras` | Удалить камеры из группы. |
-
-Payload создания/обновления:
-
-```json
-{
-  "id": 1001,
-  "name": "Operators",
-  "parentGroupId": null,
-  "description": "Main operator group",
-  "blocked": false,
-  "userIds": [2, 3],
-  "cameraIds": [10, 11]
-}
-```
-
-`id` в объекте группы - это стабильный group id из Portal DB. Его нужно
-использовать в endpoints `/groups/{id}` и `/groups/{id}/...`.
-
-`name` - отображаемое название группы, а не уникальный идентификатор.
-Одинаковые названия групп разрешены, в том числе на одном уровне дерева.
-Внешние интеграции должны различать группы только по `id`; для отображения
-человеку можно дополнительно использовать `parentGroupId`, путь группы или
-собственный внешний mapping.
-
-При создании группы `id` можно явно передать в payload. Это полезно для внешних
-интеграций, которые синхронизируют группы из своей системы. Если `id` не
-передан, Portal сгенерирует его автоматически. Явный `id` должен быть
-положительным integer и не должен уже существовать; при конфликте Portal
-вернёт `409 group_id_exists`. При обновлении группы менять `id` нельзя:
-`PATCH`/`PUT /groups/{id}` с другим `id` вернёт `422 validation_failed`.
-
-`parentGroupId` задаёт родительскую группу. `null`, `0` или пустое значение
-делают группу корневой. Portal не позволит назначить родителем саму группу или
-её подгруппу, чтобы не создать цикл.
-
-`userIds` и `cameraIds` заменяют связи только если ключ передан в payload.
-Membership, выданный пользователю на группу, распространяется на активные
-подгруппы этой группы. Фильтр камер `filter=group:{id}` также включает камеры
-из всех подгрупп выбранной группы.
-
-Пример объекта группы в ответе:
-
-```json
-{
-  "id": 1,
-  "parentGroupId": null,
-  "parentGroupName": null,
-  "name": "Operators",
-  "description": "Main operator group",
-  "blocked": false,
-  "createdAt": "2026-05-26T12:00:00+00:00",
-  "childGroupIds": [4],
-  "children": [
-    {
-      "id": 4,
-      "parentGroupId": 1,
-      "parentGroupName": "Operators",
-      "name": "Night shift",
-      "description": "",
-      "blocked": false,
-      "createdAt": "2026-05-26T12:10:00+00:00"
-    }
-  ],
-  "userIds": [2, 3],
-  "cameraIds": [10, 11]
-}
-```
-
-Membership endpoints принимают `userIds`, `cameraIds` или универсальный ключ
-`ids`. `PUT`/`PATCH` заменяет весь список, `POST` добавляет переданные ID,
-`DELETE` удаляет только переданные ID. Для полной очистки передайте пустой
-список через `PUT`/`PATCH`.
-
-Примеры:
-
-```http
-GET /api/portal/v1/groups/1/users
-PUT /api/portal/v1/groups/1/users
-Content-Type: application/json
-
-{ "userIds": [2, 3] }
-```
-
-```http
-GET /api/portal/v1/groups/1/cameras
-POST /api/portal/v1/groups/1/cameras
-Content-Type: application/json
-
-{ "cameraIds": [10, 11] }
-```
-
-Ответ `/groups/{id}/children`:
-
-```json
-{
-  "group": {
-    "id": 1,
-    "parentGroupId": null,
-    "parentGroupName": null,
-    "name": "Operators",
-    "description": "Main operator group",
-    "blocked": false,
-    "createdAt": "2026-05-26T12:00:00+00:00"
-  },
-  "childGroupIds": [4],
-  "children": [
-    {
-      "id": 4,
-      "parentGroupId": 1,
-      "parentGroupName": "Operators",
-      "name": "Night shift",
-      "description": "",
-      "blocked": false,
-      "createdAt": "2026-05-26T12:10:00+00:00"
-    }
-  ]
-}
-```
-
-`POST /groups/{id}/children` принимает тот же payload, что и создание группы,
-включая опциональный явный `id`, но `parentGroupId` принудительно
-устанавливается в `{id}`.
-
-Ответ `/groups/{id}/users`:
-
-```json
-{
-  "group": {
-    "id": 1,
-    "name": "Operators",
-    "description": "Main operator group",
-    "blocked": false,
-    "userIds": [2, 3],
-    "cameraIds": [10, 11]
-  },
-  "userIds": [2, 3],
-  "users": [
-    { "id": 2, "login": "operator", "role": "user", "blocked": false }
-  ]
-}
-```
-
-### /api/portal/v1/servers
-
-Admin only. Управление SesameDVR-серверами, которые Portal использует для
-preview/playback/sync.
-
-| Method | Endpoint | Описание |
-| --- | --- | --- |
-| `GET` | `/servers` | Список серверов. |
-| `POST` | `/servers` | Создать сервер. |
-| `GET` | `/servers/{id}` | Детали сервера с `lastMetrics`. |
-| `PATCH`/`PUT` | `/servers/{id}` | Обновить сервер. |
-| `DELETE` | `/servers/{id}` | Удалить сервер. |
-| `POST` | `/servers/{id}/check` | Проверить `GET /api/system/version` на DVR. |
-| `POST` | `/servers/{id}/refresh` | Обновить version/status/streams метрики DVR. |
-
-Payload:
-
-```json
-{
-  "name": "Main DVR",
-  "baseUrl": "https://dvr.example.com",
-  "managementToken": "secret-token",
-  "blocked": false
-}
-```
-
-При обновлении отсутствующий `managementToken` оставляет старый token. Пустой
-`managementToken` очищает token.
-
 ### /api/portal/v1/cameras
 
-`GET` доступен обычным пользователям и admin. Изменение камер требует admin.
+Найдите нужную камеру по имени потока. Параметр `scope=accessible` выбирает камеры, которые можно смотреть, в том числе при запросе от администратора.
 
-| Method | Endpoint | Описание |
-| --- | --- | --- |
-| `GET` | `/cameras` | Список камер. Для user только доступные камеры. |
-| `POST` | `/cameras` | Создать камеру и, по умолчанию, синхронизировать stream на DVR. |
-| `GET` | `/cameras/{id-or-name}` | Детали камеры с `groupIds`. |
-| `GET` | `/cameras/{id}/playback` | Ссылки на плеер, прямой эфир и превью доступной пользователю камеры. |
-| `PATCH`/`PUT` | `/cameras/{id-or-name}` | Обновить камеру. |
-| `DELETE` | `/cameras/{id-or-name}` | Удалить камеру из Portal. |
-| `POST` | `/cameras/{id-or-name}/sync` | Повторно синхронизировать камеру с DVR. |
+```bash
+curl --fail-with-body --silent --show-error --get \
+  -H "Authorization: Bearer $PORTAL_TOKEN" \
+  --data-urlencode "scope=accessible" --data-urlencode "q=entrance-01" \
+  "$API/cameras"
+```
 
-Query для списка:
+```json
+{
+  "cameras": [
+    {"id": 133, "displayName": "Main entrance", "dvrStreamName": "entrance-01", "serverId": 1}
+  ],
+  "pagination": {"page": 1, "pageSize": 25, "total": 1}
+}
+```
 
-| Параметр | Описание |
+Сохраните **числовой ID камеры в Portal** (`133`). У потока на DVR своё имя (`entrance-01`). При пустом списке снимите фильтры и проверьте доступ через группы.
+
+| Параметр `GET /cameras` | Что выбрать |
 | --- | --- |
-| `scope=accessible` | Даже для admin вернуть только viewer-доступную выборку. |
-| `filter` | `all`, `favorites`, `group:<id>`. Фильтр по группе включает её подгруппы и применяется также для admin. Для совместимости можно передать просто числовой id группы как `filter=<id>`. |
-| `groupIds` | CSV-список групп, например `groupIds=123,456,789`. Возвращает камеры, входящие хотя бы в одну из указанных групп или их подгрупп. Имеет приоритет над `groupId` и `filter`. |
-| `groupId`, `groupID`, `group_id` | Альтернатива `filter=group:<id>` для фильтрации камер по группе. Имеет приоритет над `filter`. |
-| `q` | Регистронезависимый поиск по названию камеры (`displayName`/`name`), техническому имени потока `dvrStreamName` или IP/URL источника. |
-| `page`, `pageSize` | Пагинация. |
+| `q` | Название камеры, имя потока или часть адреса источника. Регистр не учитывается. |
+| `filter` | `all`, `favorites` или `group:7`. Для группы можно передать только число. В выборку входят подгруппы. |
+| `groupId` | Одна группа. Приоритет выше `filter`. Допустимы `groupID` и `group_id`. |
+| `groupIds` | Камеры хотя бы одной из групп и их подгрупп, например `7,9`. Приоритет выше `groupId`. Допустимы `groupIDs` и `group_ids`. |
+| `page`, `pageSize` | Первая страница — 1. По умолчанию 25 камер, не более 500. |
 
-`id-or-name` ищется так:
-
-1. Если segment выглядит как положительный integer и камера с таким `id`
-   существует, используется она.
-2. Если `id` не найден или segment не numeric, Portal ищет точное совпадение
-   по `dvrStreamName`, затем по `displayName`/`name`.
-
-При конфликте `id` имеет приоритет. Для стабильных внешних интеграций лучше
-использовать `id` или технический `dvrStreamName`, потому что человекочитаемые
-названия могут меняться.
-
-Payload камеры:
-
-```json
-{
-  "displayName": "Entrance",
-  "sourceUrl": "rtsp://camera/stream1",
-  "serverId": 1,
-  "serverSelection": "manual",
-  "dvrControlMode": "managed",
-  "dvrStreamName": "entrance",
-  "retentionDays": "7d",
-  "archiveEnabled": true,
-  "webrtcFastStart": true,
-  "eventArchiveRetentionEnabled": true,
-  "eventArchiveMaxMb": 1024,
-  "eventArchiveMaxDuration": "6h",
-  "eventArchiveMaxAge": "30d",
-  "timelapseEnabled": true,
-  "timelapseFramesPerHour": 60,
-  "timelapseRetentionDays": "30d",
-  "timelapsePlaybackFps": 25,
-  "directArchiveVideoTimelineRepairMode": "auto",
-  "audioCodec": "copy",
-  "latitude": 55.751244,
-  "longitude": 37.618423,
-  "directionDeg": 90,
-  "viewAngleDeg": 60,
-  "watermarkEnabled": true,
-  "watermarkIntensity": 16,
-  "blocked": false,
-  "groupIds": [1, 2],
-  "sync": true
-}
-```
-
-`displayName` - человекочитаемое название потока в SesameDVR. Для обратной
-совместимости вместо него можно передавать старое поле `name`. Portal сохраняет
-это значение как имя камеры. Если `displayName`/`name` не передан, имя камеры
-берётся из технического `dvrStreamName`.
-
-`dvrStreamName` - техническое имя потока в SesameDVR и playback URL. Допустимы
-только `A-Z`, `a-z`, `0-9`, `.`, `-` и `_`, максимум 128 символов. Если оно не
-передано, Portal сгенерирует валидное имя из `displayName`/`name`.
-
-`watermarkEnabled=true` включает показ логина текущего пользователя поверх
-видео в Portal. `watermarkIntensity` задаёт интенсивность от `1` до `100`
-процентов, по умолчанию `16`. Для отображения в плеере перекодирование
-не требуется. При выгрузке через совместимый DVR эта же настройка управляет
-[маркировкой MP4](#маркировка-mp4).
-
-`archiveEnabled=false` сохраняет камеру в Portal и при синхронизации передаёт в
-SesameDVR флаг `archiveEnabled=false`. Это позволяет создать stream в DVR без
-долговременной записи архива. Для совместимости принимается alias
-`archive_enabled`.
-
-Дополнительные DVR-настройки потока сохраняются в Portal и передаются в
-SesameDVR при `sync=true`:
-
-| Поле | Alias | Описание |
-| --- | --- | --- |
-| `webrtcFastStart` | `webrtc_fast_start` | Включает WebRTC FastStart для потока. |
-| `eventArchiveRetentionEnabled` | `event_archive_retention_enabled` | Включает сохранение архива по событиям. |
-| `eventArchiveMaxMb` | `event_archive_max_mb` | Лимит размера event-архива в MB, `null`/пусто - без override. |
-| `eventArchiveMaxBytes` | `event_archive_max_bytes` | Старое имя для лимита размера event-архива в bytes; поддерживается для совместимости. |
-| `eventArchiveMaxDuration` | `event_archive_max_duration` | Максимальная длительность event-архива, например `6h`. |
-| `eventArchiveMaxAge` | `event_archive_max_age` | Срок хранения event-архива, например `30d`. |
-| `timelapseEnabled` | `timelapse_enabled` | Включает запись timelapse. |
-| `timelapseFramesPerHour` | `timelapse_frames_per_hour` | Положительное число кадров в час, по умолчанию `60`. |
-| `timelapseRetentionDays` | `timelapse_retention_days` | Срок хранения timelapse, например `30d`; пусто - стандарт SesameDVR. |
-| `timelapsePlaybackFps` | `timelapse_playback_fps` | Положительный FPS воспроизведения timelapse, по умолчанию `25`. |
-| `directArchiveVideoTimelineRepairMode` | `direct_archive_video_timeline_repair_mode` | `auto`, `always`, `off` или `null` для стандартного поведения DVR. |
-| `audioCodec` | `audio_codec` | `copy` для копирования исходного audio или `aac` для транскодирования AAC. |
-
-Для уже настроенного на DVR потока передайте `dvrControlMode: "read_only"`,
-идентификатор сервера и точное имя потока. Портал сохранит карточку камеры
-и не изменит источник на сервере.
-
-```json
-{
-  "displayName": "Склад",
-  "serverId": 1,
-  "dvrControlMode": "read_only",
-  "dvrStreamName": "warehouse-01"
-}
-```
-
-Для создания или настройки потока через Portal используйте `managed`
-с полем `sourceUrl`. При передаче неподдерживаемого режима запрос
-отклоняется с `422 validation_failed`.
-
-`sync=false` или `skipSync=true` сохраняет камеру без немедленного DVR sync.
-Для камеры `managed` запрос `DELETE /cameras/{id-or-name}?purge=true`
-дополнительно вызывает `DELETE /api/streams/<name>?purge=true` на DVR.
-В режиме `read_only` удаление потока с DVR через Portal недоступно.
-Удаление карточки из Portal оставит поток и архив на DVR.
-В ответе API камеры поле `blocked` относится к блокировке в Portal.
-Для потока `read_only` проверяйте его отдельно от `enabled` в DVR.
-Например, DVR может продолжать запись при закрытом доступе через Portal.
-[Как проверить доступ под учётной записью пользователя](user-manual/index.html#portal-sessions).
+В полном списке администратора (`filter=all` без `scope=accessible` и без выбора групп) доступны фильтры по серверу `server_id` (ID DVR или `none`), режиму `mode` (`managed`, `read_only`), записи `archive` (`on`, `off`) и синхронизации `sync` (`ok`, `bad`, `empty`, `readonly`). Например, `GET /cameras?server_id=1&mode=managed&archive=on&sync=bad` найдёт на DVR с ID 1 управляемые камеры с включённой записью, которые Portal не смог синхронизировать. Для сортировки используйте `sort` (`name`, `stream`, `server`, `mode`, `archive`, `retention`, `sync`, `updated`, `created`) и `dir` (`asc`, `desc`).
 
 ### GET /api/portal/v1/cameras/{id}/playback
 
-Передайте числовой ID камеры в портале и статический токен пользователя. Портал
-подставит публичный адрес привязанного DVR и техническое имя потока.
+Передайте ID из `cameras[].id`. Этот метод принимает только положительный числовой идентификатор.
 
 ```bash
-curl -H "Authorization: Bearer $TOKEN" \
-  https://portal.example.com/api/portal/v1/cameras/133/playback
+curl --fail-with-body --silent --show-error \
+  -H "Authorization: Bearer $PORTAL_TOKEN" "$API/cameras/133/playback"
 ```
-
-Пример ответа для камеры с техническим именем `43959`. В примере токен сокращён.
 
 ```json
 {
   "cameraId": 133,
   "serverId": 1,
-  "dvrStreamName": "43959",
+  "dvrStreamName": "entrance-01",
   "urls": {
-    "embed": "https://dvr.example.com/43959/embed.html?dvr=true&token=sp_...",
-    "hls": "https://dvr.example.com/43959/index.m3u8?token=sp_...",
-    "hlsFmp4": "https://dvr.example.com/43959/index.fmp4.m3u8?token=sp_...",
-    "hlsMpegTs": "https://dvr.example.com/43959/index.ts.m3u8?token=sp_...",
-    "llHls": "https://dvr.example.com/43959/llhls.m3u8?token=sp_...",
-    "whep": "https://dvr.example.com/43959/whep?token=sp_...",
-    "previewMp4": "https://dvr.example.com/43959/preview.mp4?token=sp_..."
+    "embed": "https://dvr.example.org/entrance-01/embed.html?dvr=true&token=DEMO",
+    "hls": "https://dvr.example.org/entrance-01/index.m3u8?token=DEMO",
+    "hlsFmp4": "https://dvr.example.org/entrance-01/index.fmp4.m3u8?token=DEMO",
+    "hlsMpegTs": "https://dvr.example.org/entrance-01/index.ts.m3u8?token=DEMO",
+    "llHls": "https://dvr.example.org/entrance-01/llhls.m3u8?token=DEMO",
+    "whep": "https://dvr.example.org/entrance-01/whep?token=DEMO",
+    "previewMp4": "https://dvr.example.org/entrance-01/preview.mp4?token=DEMO"
   }
 }
 ```
 
-`embed` подходит для `iframe.src`, а `hls`, `hlsFmp4`, `hlsMpegTs` и
-`llHls` — для HLS-плеера. Для WebRTC клиент отправляет SDP offer на `whep`
-методом `POST` с `Content-Type: application/sdp`. Доступность конкретного
-формата зависит от конфигурации DVR и потока.
+| Поле `urls` | Использование |
+| --- | --- |
+| `embed` | Назначьте ссылку атрибуту `src` элемента `iframe`. При скрытом архиве в ней будет `dvr=false`. |
+| `hls`, `hlsFmp4`, `hlsMpegTs` | Откройте HLS в подходящем плеере. Для явного выбора контейнера используйте fMP4 или MPEG-TS. |
+| `llHls` | Прямой эфир по Low-Latency HLS. |
+| `whep` | Для WebRTC отправьте `POST` с предложением SDP и `Content-Type: application/sdp`. |
+| `previewMp4` | [Однокадровое MP4-превью](sesame-dvr-api.ru.md#как-получить-один-кадр-из-архива). Без указания времени DVR выбирает последний доступный сегмент. |
 
-Ссылки содержат переданный токен, поэтому получатель ссылки получает его права.
-При входе через сессионную cookie ссылки содержат непрозрачный токен именно
-этого входа. Это bearer: сама привязка не защищает от копирования ссылки из
-активной сессии в другой браузер в разрешённой сети.
-Если пользователю скрыт архив, у ссылки плеера будет `dvr=false`.
-Ответ использует `Cache-Control: no-store`.
+Наличие ссылки не гарантирует, что DVR выдаёт этот формат. Проверьте настройки потока, доступность сервера из сети зрителя и [способы просмотра в API DVR](sesame-dvr-api.ru.md#как-выбрать-способ-просмотра).
 
-Запрос без действительной авторизации получает `401`, неизвестный ID или
-недоступная пользователю камера — `404`. Если у камеры отсутствует адрес
-воспроизведения или её DVR заблокирован, портал возвращает `409 playback_unavailable`.
+**Ссылки содержат секретный токен.** При обращении со статическим токеном в ссылки попадает этот же токен со всеми его правами. При входе через браузер действует токен данного сеанса. Не записывайте ссылки в журналы и не выдавайте зрителю ссылки с токеном администратора.
+
+### Кадр и запись на выбранное время
+
+Предположим, что зрителю разрешён архив и нужна запись за 1 июня 2026 года, 08:02 UTC. В примере `playback` — ответ предыдущего запроса. Используйте секунды Unix. Сохраняйте имеющиеся параметры ссылок.
+
+```js
+const time = 1780300920
+const player = new URL(playback.urls.embed)
+const preview = new URL(playback.urls.previewMp4)
+
+if (player.searchParams.get("dvr") === "true") {
+  player.searchParams.set("from", String(time))
+  preview.searchParams.set("time", String(time))
+  document.querySelector("#camera-player").src = player.href
+  document.querySelector("#camera-preview").src = preview.href
+}
+```
+
+Используйте `iframe` с `id="camera-player"` и `video` с `id="camera-preview"`. Кадр берётся из ближайшего архивного сегмента в пределах ±10 минут. Для проверки наличия записи в конкретную секунду запросите `recording_status.json` на DVR. При запрете архива оставьте `dvr=false` и открывайте эфир.
+
+Если `/me` работает, а `/playback` возвращает `403 session_required`, у пользователя действует лимит сеансов. Войдите в Portal и запросите ссылку в этом сеансе без статического токена. При `403 ip_denied` проверьте разрешённые сети. [Другие ошибки](#ошибки).
+
+## Общие правила
+
+Для JSON API все сокращённые пути отсчитываются от `/api/portal/v1`. Для отдельной [проверки прав со стороны DVR](#авторизация-запросов-sesamedvr) указан полный путь.
+
+- Используйте HTTPS. Передавайте один из заголовков `Authorization: Bearer <token>`, `X-Portal-Token: <token>` или `X-Api-Token: <token>`. Для браузера доступна сессионная cookie `sesame_portal`. При наличии статического токена Portal проверяет его в первую очередь. Суточные токены просмотра для JSON API не подходят.
+- Для записи передавайте `Content-Type: application/json` и JSON-объект с полями. Если метод не требует параметров, отправьте запрос без тела. Пустой объект `{}` может вызвать `400 invalid_json`. Для изменения видеостен из браузера нужен также [токен CSRF](#персональные-настройки).
+- Ответы JSON содержат `Content-Type: application/json; charset=utf-8` и `Cache-Control: no-store`. При `204 No Content` тело отсутствует.
+- В списках смотрите `pagination.page`, `pageSize` и `total`. Запрашивайте следующую страницу, пока `page × pageSize < total`. Вместо `pageSize` допустим `page_size`. Для пользователей, групп и серверов значение по умолчанию 25, максимум 200.
+
+## Роли и доступ
+
+| Роль | Разрешения |
+| --- | --- |
+| `user` | Просмотр доступных незаблокированных камер, избранное и собственные видеостены. Доступ наследуется через активные подгруппы. |
+| `admin` | Управление пользователями, группами, серверами и камерами, просмотр всех видеостен, мониторинг и аудит. Заблокированную камеру можно редактировать, но смотреть её через Portal нельзя. |
+
+## JSON API v1
+
+### GET /api/portal/v1
+
+Без авторизации возвращает `name`, `version` и массив `resources`. Для проверки конкретной учётной записи используйте `GET /me`.
+
+## Управление камерами
+
+Для изменения настроек нужен `admin`. В примерах ниже `ADMIN_TOKEN` — статический токен администратора **портала**. Токен управления DVR указывают отдельно при регистрации сервера.
+
+### /api/portal/v1/servers
+
+| Метод | Путь | Результат |
+| --- | --- | --- |
+| `GET` | `/servers` | Список `servers`. Поиск `q` по названию, адресу или результату проверки. |
+| `POST` | `/servers` | Зарегистрировать DVR. Возвращает `201` и `server`. |
+| `GET` | `/servers/{id}` | Карточка `server` с `lastMetrics` и временем последнего обновления `lastMetricsAt`. |
+| `PATCH`, `PUT` | `/servers/{id}` | Изменить переданные поля. Возвращает `server`. |
+| `POST` | `/servers/{id}/check` | Проверить доступность API версии DVR. Проверяйте `ok` и `message`. |
+| `POST` | `/servers/{id}/refresh` | Обновить версию, состояние и список потоков. Ответ содержит `ok`, `message` и при наличии `metrics`. |
+| `DELETE` | `/servers/{id}` | Удалить сервер из Portal. Предварительно проверьте привязки камер. |
+
+Пример тела `POST /servers`. Подставьте токен управления DVR из защищённого хранилища. Адрес `baseUrl` должен быть доступен порталу и зрителям.
+
+```json
+{
+  "name": "North DVR",
+  "baseUrl": "https://dvr.example.org",
+  "managementToken": "<DVR_MANAGEMENT_TOKEN>",
+  "blocked": false
+}
+```
+
+Сохраните `server.id`. Поле `hasManagementToken` сообщает, настроен ли токен. При обновлении пропустите `managementToken`, чтобы оставить прежнее значение. Пустая строка удалит токен.
+
+### Привязка и изменение камеры
+
+| Метод | Путь | Результат |
+| --- | --- | --- |
+| `GET` | `/cameras` | [Список и фильтры](#apiportalv1cameras). |
+| `GET` | `/cameras/{camera}` | Камера в `camera` с `groupIds`. Пользователь видит доступные ему камеры. |
+| `GET` | `/cameras/{id}/playback` | Ссылки для просмотра. Требуется числовой ID. |
+| `POST` | `/cameras` | Создать карточку. Возвращает `201`, `camera` и `sync`. |
+| `PATCH`, `PUT` | `/cameras/{camera}` | Обновить переданные поля. Возвращает `200`, `camera` и `sync`. |
+| `POST` | `/cameras/{camera}/sync` | Запустить полную синхронизацию с DVR. Проверьте `ok` и `message`. |
+| `DELETE` | `/cameras/{camera}` | Удалить карточку из Portal. По умолчанию поток и записи остаются на DVR. |
+
+Вместо `{camera}` подставьте ID или имя камеры. Portal сначала ищет совпадение по положительному числовому ID, затем по точному `dvrStreamName`, затем по `displayName`. Если на разных серверах потоки названы одинаково, используйте ID. Кодируйте имя как один сегмент URL.
+
+**Подключить существующий поток.** Если поток уже настроен на DVR, укажите `read_only`, его точное имя и ID сервера. Portal сохраняет карточку и права просмотра, оставляя настройки источника на DVR.
+
+```bash
+curl --fail-with-body --silent --show-error \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  --data '{"displayName":"Main entrance","serverId":1,"dvrControlMode":"read_only","dvrStreamName":"entrance-01","groupIds":[7]}' \
+  "$API/cameras"
+```
+
+**Создать поток через Portal.** Режим `managed` применяется по умолчанию и требует `sourceUrl`. Пример тела `POST /cameras` для второй камеры.
+
+```json
+{
+  "displayName": "Loading dock",
+  "dvrStreamName": "dock-02",
+  "serverId": 1,
+  "serverSelection": "manual",
+  "dvrControlMode": "managed",
+  "sourceUrl": "rtsp://192.0.2.42/live",
+  "archiveEnabled": true,
+  "retentionDays": "14d",
+  "eventArchiveRetentionEnabled": true,
+  "eventArchiveMaxAge": "7d",
+  "watermarkEnabled": true,
+  "watermarkIntensity": 16,
+  "groupIds": [7],
+  "sync": true
+}
+```
+
+- `displayName` — уникальное название в Portal. Допустимы `display_name` и `name`. Если название не задано при создании, используется имя потока.
+- `dvrStreamName` — техническое имя длиной до 128 символов. Первый символ — латинская буква или цифра. Далее допустимы также `.`, `-` и `_`. При создании без этого поля Portal формирует имя из названия. Проверьте результат в `camera.dvrStreamName`.
+- Для привязки к определённому серверу используйте `serverId` и `serverSelection: "manual"`. Если при создании пропустить ID, Portal выбирает один из незаблокированных серверов в режиме `auto`. Проверьте `camera.serverId`.
+- `groupIds` заменяет группы камеры. При обновлении без этого поля группы сохраняются. `blocked` закрывает доступ в Portal. В режиме `read_only` запись на DVR при этом может продолжаться.
+
+### Параметры записи и просмотра
+
+При изменении камеры передавайте только нужные поля. В примере для `dock-02` непрерывная запись хранится 14 суток. Фрагменты с движением можно хранить ещё 7 суток при наличии событий и достаточного места.
+
+| Поле | Допустимое имя | Назначение |
+| --- | --- | --- |
+| `archiveEnabled` | `archive_enabled` | `false` отключает длительную запись потока при синхронизации с DVR. |
+| `retentionDays` | `retention_days` | Основной срок хранения, например `14d`. |
+| `eventArchiveRetentionEnabled` | `event_archive_retention_enabled` | Дополнительное хранение фрагментов с событиями. |
+| `eventArchiveMaxAge` | `event_archive_max_age` | Дополнительный срок, например `7d`. |
+| `eventArchiveMaxDuration` | `event_archive_max_duration` | Ограничение длительности фрагментов в сумме, например `6h`. |
+| `eventArchiveMaxMb` | `event_archive_max_mb` | Лимит размера. 1 единица равна 1 048 576 байтам. `null` или пустая строка снимает индивидуальное значение. |
+| `eventArchiveMaxBytes` | `event_archive_max_bytes` | Альтернатива в байтах. Именно это поле возвращается в карточке. |
+| `webrtcFastStart` | `webrtc_fast_start` | Быстрый запуск WebRTC. |
+| `timelapseEnabled` | `timelapse_enabled` | Запись таймлапса. |
+| `timelapseFramesPerHour` | `timelapse_frames_per_hour` | Кадров в час, по умолчанию 60. |
+| `timelapseRetentionDays` | `timelapse_retention_days` | Срок хранения таймлапса, например `30d`. Пустое значение использует срок DVR. |
+| `timelapsePlaybackFps` | `timelapse_playback_fps` | Кадров в секунду при просмотре, по умолчанию 25. |
+| `audioCodec` | `audio_codec` | `copy` сохраняет исходный звук, `aac` включает преобразование в AAC. |
+| `directArchiveVideoTimelineRepairMode` | `direct_archive_video_timeline_repair_mode` | Коррекция временных меток видео. `auto`, `always`, `off` или `null` для настройки DVR. |
+
+Положение на карте задают `latitude` и `longitude`, направление и угол обзора в градусах — `directionDeg` и `viewAngleDeg`. Для [водяного знака](#маркировка-mp4) включите `watermarkEnabled` и задайте `watermarkIntensity` от 1 до 100 процентов. По умолчанию интенсивность 16.
+
+### Как проверить синхронизацию
+
+**Ответ `201` или `200` подтверждает сохранение карточки.** Проверьте `sync.ok` и `sync.message` в том же ответе. Пример частичного успеха при создании камеры.
+
+```json
+{
+  "camera": {"id": 134, "dvrStreamName": "dock-02", "lastSyncOk": false},
+  "sync": {"ok": false, "message": "SesameDVR management token is missing"}
+}
+```
+
+Проверьте сервер, токен управления и доступность DVR. После исправления выполните полную синхронизацию существующей камеры. Для `managed` это может создать отсутствующий поток.
+
+```bash
+curl --fail-with-body --silent --show-error -X POST \
+  -H "Authorization: Bearer $ADMIN_TOKEN" "$API/cameras/134/sync"
+```
+
+В отдельном ответе `/sync` поля `ok` и `message` находятся в корне. Для отложенной синхронизации передайте `sync=false` или `skipSync=true` при сохранении. При пропуске синхронизации или в режиме `read_only` возможно `ok=true` без изменения DVR. Проверьте также `lastSyncAt`, `lastSyncOk`, `lastSyncMessage` и доступность видео.
+
+**Удаление с архивом необратимо.** Только если требуется удалить и поток с записями на DVR, для `managed` передайте `DELETE /cameras/{camera}?purge=true`. Ответ `502 dvr_delete_failed` означает, что Portal не получил подтверждение и сохранил карточку. Проверьте состояние на DVR до повтора. Для `read_only` удаление потока через Portal недоступно.
+
+## Пользователи и группы
+
+Эти методы доступны администраторам. Для выдачи доступа добавьте камеру и пользователя в одну группу. Проверьте результат через `GET /cameras?scope=accessible` с учётными данными пользователя.
+
+### /api/portal/v1/users
+
+| Метод | Путь | Результат |
+| --- | --- | --- |
+| `GET` | `/users` | Список `users`. Параметр `q` ищет по логину, роли и комментарию. `groupId`, `groupID` или `group_id` включает подгруппы. |
+| `POST` | `/users` | Создать пользователя. Ответ `201` с объектом `user`. |
+| `GET` | `/users/{id}` | Получить `user` со списком `groupIds`. |
+| `PATCH`, `PUT` | `/users/{id}` | Обновить переданные поля. |
+| `DELETE` | `/users/{id}` | Удалить учётную запись. Для временного запрета доступа используйте `blocked`. |
+
+Пример `POST /users`. Замените значение `password` уникальным паролем. Укажите ID существующих групп.
+
+```json
+{
+  "login": "demo.viewer",
+  "password": "<NEW_PASSWORD>",
+  "role": "user",
+  "blocked": false,
+  "hideArchive": false,
+  "ptzAllowed": true,
+  "skipMp4Watermark": false,
+  "playbackIpRanges": "",
+  "maxSessions": 0,
+  "adminComment": "Entrance cameras",
+  "groupIds": [7]
+}
+```
+
+| Поле | Поведение |
+| --- | --- |
+| `login`, `password` | Уникальный логин, пароль длиной от 6 символов. При обновлении пустой или пропущенный пароль оставляет прежний. |
+| `role`, `blocked` | Роль `user` или `admin`. Для блокировки учётной записи передайте `blocked=true`. |
+| `groupIds` | Полностью заменяет членство в группах. Пропустите, чтобы сохранить его. |
+| `hideArchive` | Скрывает архив, сохраняет эфир и запрещает экспорт записей через Portal. |
+| `ptzAllowed` | Разрешает управление совместимыми камерами. Для `user` по умолчанию `false`. Администратору PTZ разрешён на доступных камерах. |
+| `skipMp4Watermark` | Исключение из маркировки экспортируемых файлов для данного пользователя. По умолчанию `false`. |
+| `adminComment` | Комментарий для администратора. В `/me` отсутствует. |
+
+Также принимаются `group_ids`, `hide_archive`, `ptz_allowed`, `skip_mp4_watermark` и `admin_comment`. При `PUT` и `PATCH` пропущенные флаги сохраняются.
+
+#### Статический токен
+
+- `POST /users/{id}/static-token` возвращает поле `token` только при выпуске. **Повторный выпуск заменяет предыдущий токен.** Обновите его во всех интеграциях этого пользователя.
+- `DELETE /users/{id}/static-token` отзывает токен. Проверить его наличие можно по `hasStaticToken` в карточке пользователя.
+- В журнал попадают события `user.static_token.issue`, `user.static_token.replace` и `user.static_token.revoke` без значения токена. При переносе портала сохраните исходный `app_secret` для проверки выданных токенов.
+
+#### Ограничения по IP и числу сеансов
+
+`playbackIpRanges` действует для входа в Portal, API и просмотра. Передайте строку из адресов IPv4, IPv6 или сетей CIDR, например `192.0.2.0/24, 2001:db8::/32`. Разделители — запятая, пробел и перевод строки. Пустая строка снимает ограничение. Перед применением проверьте адрес, который видит портал за обратным прокси.
+
+`maxSessions` — целое число одновременных входов. Значение `0` по умолчанию снимает лимит. Вкладки одного профиля используют общий сеанс. Снижение лимита не завершает открытые сеансы. После 30 минут бездействия место освобождается. Закрытие вкладки само по себе сеанс не завершает. [Управление сеансами](user-manual/index.html#portal-sessions).
+
+Запросы к JSON API со статическим токеном не занимают место, но при `maxSessions > 0` для просмотра нужен активный сеанс. При выходе или отзыве сеанса отменяется сохранённый вход на этом устройстве. После смены пароля или блокировки это относится ко всем устройствам.
+
+### /api/portal/v1/groups
+
+| Метод | Путь | Результат |
+| --- | --- | --- |
+| `GET` | `/groups` | Список `groups`. `q` ищет в названии и описании. |
+| `POST` | `/groups` | Создать группу. Ответ `201` с объектом `group`. |
+| `GET` | `/groups/{id}` | Подробности, включая `childGroupIds`, `children`, `userIds` и `cameraIds`. |
+| `PATCH`, `PUT` | `/groups/{id}` | Изменить переданные поля. |
+| `DELETE` | `/groups/{id}` | Удалить группу. Её прямые подгруппы станут корневыми. |
+| `GET` | `/groups/{id}/children` | Родитель `group`, `childGroupIds` и массив прямых подгрупп `children`. |
+| `POST` | `/groups/{id}/children` | Создать подгруппу. Родителя задаёт ID из пути. |
+
+Тело `POST /groups`. Укажите `id`, если нужно сохранить идентификатор из внешней системы. Если пропустить `id`, Portal назначит его сам.
+
+```json
+{
+  "id": 7,
+  "name": "North building",
+  "parentGroupId": null,
+  "description": "Entrance cameras",
+  "blocked": false
+}
+```
+
+Используйте положительный уникальный `id`. После создания его нельзя изменить. Названия групп могут совпадать. Чтобы перенести группу на верхний уровень, передайте `parentGroupId: null`, `0` или пустую строку. Нельзя назначить родителем саму группу или её потомка.
+
+#### Пользователи и камеры группы
+
+Методы работают с двумя путями. Для `/groups/{id}/users` укажите `userIds`. Для `/groups/{id}/cameras` укажите `cameraIds`. Общее имя `ids` работает для обоих путей.
+
+| Метод | Что происходит со списком |
+| --- | --- |
+| `GET` | Получить текущий состав и карточку группы. |
+| `POST` | Добавить перечисленные ID. |
+| `DELETE` | Удалить только перечисленные связи. |
+| `PUT`, `PATCH` | **Полностью заменить список.** Пустой массив снимает все связи этого типа. |
+
+Пример добавления камеры без изменения остальных связей.
+
+```bash
+curl --fail-with-body --silent --show-error \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  --data '{"cameraIds":[133]}' "$API/groups/7/cameras"
+```
+
+Ответ содержит `group`, `cameraIds` и `cameras`. Для пользователей возвращаются `group`, `userIds` и `users`. Это прямые связи. Фильтры списков по группе могут дополнительно включать её подгруппы. При записи самой группы переданные `userIds` или `cameraIds` также полностью заменяют соответствующие связи.
+
+## Персональные настройки
 
 ### /api/portal/v1/favorites
 
-Работает от имени текущего пользователя.
+Избранное принадлежит текущему пользователю. Добавить камеру можно только при наличии доступа.
 
-| Method | Endpoint | Описание |
+| Метод | Путь | Результат |
 | --- | --- | --- |
-| `GET` | `/favorites` | Список избранных доступных камер. |
-| `PUT`/`POST` | `/favorites/{cameraId}` | Добавить камеру в избранное. |
-| `DELETE` | `/favorites/{cameraId}` | Удалить камеру из избранного. |
+| `GET` | `/favorites` | `cameraIds`, `cameras`, `pagination`. Параметры `q`, `page`, `pageSize` как у списка камер. |
+| `PUT`, `POST` | `/favorites/{cameraId}` | Добавить камеру. Ответ `{"ok":true,"favorite":true}`. |
+| `DELETE` | `/favorites/{cameraId}` | Удалить из избранного. Поле `favorite` станет `false`. |
+
+### Видеостены: /api/portal/v1/video-walls
+
+Эти методы сохраняют раскладку. Для общей шкалы, паузы, скорости и возврата в эфир используйте [браузерный протокол видеостен](VIDEO-WALL-PLAYBACK.md). При скрытом архиве управление записью недоступно.
+
+Владелец новой видеостены — текущий пользователь. Передать владение нельзя. Пользователь управляет своими видеостенами, администратор — всеми. При изменении раскладки камеры должны быть доступны и владельцу, и автору запроса. Для записи через сессионную cookie передайте `X-CSRF-Token` из текущего сеанса или поле `csrf` в JSON. При статическом токене эта проверка не требуется.
+
+| Метод | Путь | Результат |
+| --- | --- | --- |
+| `GET` | `/video-walls` | Массив `data` и `pagination`. По умолчанию 25, максимум 100 записей на страницу. |
+| `POST` | `/video-walls` | `201` с объектом `data`. |
+| `GET` | `/video-walls/{id}` | Одна видеостена в `data`. |
+| `PATCH`, `PUT` | `/video-walls/{id}` | Изменить переданные поля. Ответ `200` с `data`. |
+| `DELETE` | `/video-walls/{id}` | `204` без тела. |
+
+```bash
+curl --fail-with-body --silent --show-error \
+  -H "Authorization: Bearer $PORTAL_TOKEN" -H "Content-Type: application/json" \
+  --data '{"name":"North building","rows":1,"columns":2,"cameraIds":[133,134]}' \
+  "$API/video-walls"
+```
+
+Укажите `name` от 1 до 255 символов, `rows` и `columns` от 1 до 6, по умолчанию 3. Массив `cameraIds` задаёт порядок камер. Нужен хотя бы один положительный ID, без повторов. Допускается до `rows × columns` камер, максимум 36.
+
+Помимо полей раскладки, `data` содержит `id`, `userId`, `ownerLogin`, `createdAt`, `updatedAt`. Если доступ к камере отозвали, её ID может остаться в раскладке. Перед сохранением удалите недоступные камеры и камеры заблокированных DVR.
+
+## Мониторинг и аудит
+
+Доступно администраторам.
+
+### GET /api/portal/v1/dashboard
+
+Возвращает `counts` с числом пользователей, групп, камер и серверов и массив `servers`. Для каждого DVR сравните `lastMetricsAt` с текущим временем. Метрики в `lastMetrics` отражают последнее обновление.
+
+### POST /api/portal/v1/dashboard
+
+Чтобы обновить данные одного сервера, передайте `{"serverId":1}`. Ответ содержит `ok` и `message`. Для всех незаблокированных DVR отправьте запрос без тела и проверьте `results[].ok` у каждого `serverId`.
 
 ### GET /api/portal/v1/audit
 
-Admin only. Возвращает журнал действий.
-
-При входе Portal пишет `auth.login` или `auth.login_failed` с логином и IP.
-Событие `archive.download` означает, что Portal разрешил пользователю запрос
-обычного архивного MP4 и распознал путь к файлу. Оно может появиться даже при
-последующей ошибке выдачи. Для таймлапса и доступа по токену абонента RBT
-это событие не создаётся.
-
-Query:
-
-| Параметр | Описание |
-| --- | --- |
-| `q` | Поиск по action, actor login или details. |
-| `action` | Фильтр по action. |
-| `actor` | ID пользователя. |
-| `page`, `pageSize` | Пагинация. |
+Ответ содержит `events` и `pagination`. У события есть `id`, `actorUserId`, `actorLogin`, `action`, `details` и `createdAt`. Параметр `q` ищет по действию, подробностям и логину. Для точного отбора используйте `action` и числовой ID пользователя в `actor`. По умолчанию выводится 50 событий на страницу, максимум 500.
 
 ### Примеры
 
-```bash
-curl -H "Authorization: Bearer $TOKEN" \
-  https://portal.example.com/api/portal/v1/cameras?scope=accessible
-```
+Узнать, разрешал ли Portal пользователю 42 скачивание архива камеры `entrance-01`.
 
 ```bash
-curl -X PATCH \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"archiveEnabled":false}' \
-  https://portal.example.com/api/portal/v1/cameras/10
+curl --fail-with-body --silent --show-error --get \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  --data-urlencode "action=archive.download" --data-urlencode "actor=42" \
+  --data-urlencode "q=entrance-01" "$API/audit"
 ```
 
-```bash
-curl -H "Authorization: Bearer $TOKEN" \
-  https://portal.example.com/api/portal/v1/cameras/entrance
-```
+Событие `archive.download` подтверждает разрешение запроса обычного архивного MP4. Передача файла может завершиться ошибкой и после этого. Для таймлапса и токена клиента RBT такое событие не создаётся. Поля `from` и `duration` относятся к запрошенному интервалу, IP может принадлежать DVR или прокси. [Проверка выгрузки](user-manual/index.html#export-watermark).
 
-## SesameDVR auth-backend API
+Для входов используйте `auth.login` и `auth.login_failed`. Для видеостен — `video_wall.create`, `video_wall.update` и `video_wall.delete`.
+
+## Авторизация запросов SesameDVR
 
 ### GET /api/sesamedvr/auth
 
-Machine-facing endpoint для SesameDVR auth backend. DVR вызывает его перед
-выдачей playback/live/archive/preview/PTZ доступа, чтобы Portal проверил token
-пользователя и права на конкретный stream.
+Эту проверку выполняет **SesameDVR** перед выдачей видео, превью или управления PTZ. Для приложений, которые открывают камеру от имени пользователя, используйте `GET /api/portal/v1/cameras/{id}/playback`.
 
-Аутентификация здесь не через session cookie, а через playback token в query.
-CSRF не используется.
+Укажите в настройках авторизации DVR адрес `https://portal.example.org/api/sesamedvr/auth`. Для проверки передаётся токен просмотра в строке запроса. Исключите строку запроса из журналов и передавайте запросы по HTTPS.
 
-Token можно передать одним из способов:
-
-| Способ | Описание |
+| Параметр | Назначение |
 | --- | --- |
-| `token=<value>` | Основной вариант. |
-| `auth_token=<value>` | Alias. |
-| `playback_token=<value>` | Alias. |
-| `qs=<query-string>` | Portal распарсит query string и найдёт `token`, `auth_token` или `playback_token`. |
-| `uri=<url-or-path>` / `path=<url-or-path>` / `request_uri=<url-or-path>` | Portal распарсит query из этого значения и найдёт token aliases. |
-| `original_uri=<url-or-path>` | Alias для оригинального URI запроса. |
+| `token` | Токен просмотра. Допустимы `auth_token` и `playback_token`. Portal также ищет эти поля в `qs` и строке запроса исходного URI. |
+| `name` | Техническое имя потока или название камеры. Допустимы `camera` и `stream`. Если они отсутствуют, используется первая часть пути исходного URI. |
+| `uri` | Исходный адрес запроса. Допустимы `path`, `request_uri`, `original_uri` или заголовок `X-Original-URI`. Нужен для распознавания пути `/{name}/archive-{from}-{duration}.mp4` при аудите. |
+| `ip` | IP зрителя отдельным параметром. При ограничении по IP отсутствие корректного адреса приводит к отказу. |
+| `proto`, `dvr` | Протокол или тип запроса, например `hls`, `webrtc`, `rtsp`, `ptz` или `player`. `dvr=true` указывает на запрос архива. |
 
-Stream/camera можно передать одним из способов:
+Пример проверки разрешения на прямой эфир HLS для пользователя без ограничений по IP.
 
-| Способ | Описание |
-| --- | --- |
-| `camera=<name>` | Имя камеры или `dvr_stream_name`. |
-| `stream=<name>` | Alias. |
-| `name=<name>` | Alias. |
-| `uri=<url-or-path>` / `path=<url-or-path>` / `request_uri=<url-or-path>` | Portal берёт первый path segment как имя stream. |
-| `original_uri=<url-or-path>` | Alias для оригинального URI запроса. |
+```bash
+curl --fail-with-body --silent --show-error --get \
+  --data-urlencode "name=entrance-01" --data-urlencode "proto=hls" \
+  --data-urlencode "token=$VIEW_TOKEN" "$PORTAL_URL/api/sesamedvr/auth"
+```
 
-Проверка доступа:
+Portal проверяет пользователя, ограничения сеанса и доступ к камере. При лимите сеансов обязателен действующий токен сеанса. Без лимита поддерживаются также статический и суточный токены просмотра. С 00:00 до 05:59 по времени Portal действует и предыдущий суточный токен. У статического токена администратора шире права, включая авторизацию потоков, ещё не зарегистрированных в Portal. Для просмотра выдавайте пользователю его собственный токен.
 
-1. Portal проверяет активную сессию для токена `ps1_`. Для пользователей без
-   лимита сессий также поддерживаются daily, previous daily в overlap-окне
-   00:00-05:59 timezone Portal и static token.
-2. Пользователь должен быть не заблокирован.
-3. Обычно камера должна существовать, быть не заблокированной и совпасть по
-   `dvr_stream_name` или `name`.
-4. Для обычного пользователя камера должна входить хотя бы в одну его
-   незаблокированную группу. Admin проходит проверку доступа ко всем
-   незаблокированным камерам.
-5. Исключение для внешних интеграций: static token незаблокированного admin
-   пользователя может авторизовать stream, которого ещё нет в Portal. Daily
-   token, previous daily token и static token обычного пользователя для
-   неизвестного stream по-прежнему получают `403`.
-
-Ответы:
-
-| Условие | HTTP | Body |
+| HTTP | Тело ответа | Что означает |
 | --- | --- | --- |
-| Доступ разрешён, обычный playback-запрос | `200` | `ok\n` |
-| Доступ к потоку разрешён, `proto=ptz` | `200` | JSON с boolean `ptz_allowed` и строковым `user_id` |
-| Доступ разрешён, но пользователю скрыт архив | `200` | JSON capability Flussonic с `allowed_dvr_ranges: []` |
-| Пользователю скрыт архив и запрошен прямой archive HLS/MP4 media/export | `403` | `archive_denied\n` |
-| Token пустой/неверный, stream пустой, камера недоступна | `403` | `denied\n` |
+| `200` | `ok` | Просмотр разрешён. |
+| `200` | `{"allowed_dvr_ranges":[]}` | Разрешён только эфир. Плеер скрывает архив и его шкалу. |
+| `200` | `{"ptz_allowed":true,"user_id":"42"}` | Проверяйте `ptz_allowed` даже при `200`. `user_id` идентифицирует пользователя в очереди управления. |
+| `200` | `{"session_recheck":true}` | DVR должен периодически проверять сеанс. |
+| `403` | `denied` | Проверьте токен, имя потока, IP, сеанс, блокировки и доступ к камере. |
+| `403` | `archive_denied` | Запрошено запрещённое архивное видео или выгрузка. |
+| `403` | `protected_segments_required` | Для HLS с ограничением по IP требуется защита сегментов. |
+| `403` | `session_recheck_required` | Требуется поддержка повторной проверки WebRTC или RTSP. |
 
-Для `proto=ptz` после проверки токена и доступа к stream возвращается отдельное
-разрешение PTZ: true для роли `admin` или включённого атрибута `ptzAllowed`,
-false для остальных пользователей. Пример разрешения:
+#### Права во время просмотра
 
-```json
-{
-  "ptz_allowed": true,
-  "user_id": "42"
-}
-```
+- **HLS.** При ограничении по IP включите `segmentTokenAuthEnabled` и проверку сегментов на DVR. Для `hls` и `failover` Portal ожидает подтверждение `protected_segments=1`. Один лишь лимит сеансов при пустом списке IP этого не требует. Учитывайте [кеширование разрешений HLS](sesame-dvr-api.ru.md#доступ-к-сегментам-hls).
+- **WebRTC и RTSP.** При ограничениях по IP или сеансам DVR должен передавать `supports_session_recheck=1`. Без ограничений старые серверы могут проверять доступ только при подключении. Если повторная проверка отклонена, DVR закрывает соединение. Уже загруженное видео остаётся у клиента.
+- **PTZ.** Для `proto=ptz` Portal возвращает разрешение и стабильный ID пользователя. При `hideArchive=true` также передаётся `allowed_dvr_ranges: []`. Поддержку PTZ на камере, настройки потока, лицензию и очередь проверяет DVR.
+- **Скрытый архив.** Для `playback_info.json`, `recording_status.json`, `timeline_ranges.json`, `motion_events.json` и `timelapse_segments.json` возможен ответ `200` с отключённым архивом или без интервалов. Прямой запрос архивного HLS или экспорта MP4 получает `403`.
 
-`user_id` берётся из записи пользователя в Portal, а не из query-параметров.
-Он одинаков для daily/static token одного пользователя и не меняется при
-ротации токена, поэтому DVR сохраняет общую идентичность пользователя в очереди.
-При `hideArchive=true` в PTZ-ответ также добавляется `allowed_dvr_ranges: []`;
-запрет прямого доступа к архиву сохраняется. Ответы на обычные playback-запросы
-не меняются. Наличие PTZ у камеры, включение PTZ на потоке, лицензию и очередь
-проверяет сам DVR: разрешение Portal не включает PTZ на неподдерживаемой камере.
+#### Ссылка поверх видео
 
-Capability body для пользователя с `hideArchive=true`:
-
-```json
-{
-  "allowed_dvr_ranges": []
-}
-```
-
-Для конкретного deployment можно дополнительно настроить структурированные
-overlay-элементы плеера. По умолчанию параметр отсутствует, поэтому обычная
-установка Portal не меняет внешний вид SesameDVR player. Настройка задаётся
-только в локальном `config.php`, который installer/updater не заменяет:
+Для пользователя со скрытым архивом Portal может вернуть `playerOverlays` при `proto=player`. Для этого в конфигурации Portal задайте `hidden_archive_player_overlays`. По умолчанию элементы отсутствуют. Размеры и отступы в процентах отсчитываются от границ видеокадра.
 
 ```php
 'hidden_archive_player_overlays' => [[
@@ -822,87 +494,88 @@ overlay-элементы плеера. По умолчанию параметр 
     'href' => 'https://video.example.org',
     'imageUrl' => 'https://video.example.org/player/logo.png',
     'target' => '_blank',
-    'alt' => 'Видеонаблюдение',
-    'position' => [
-        'top' => '0%',
-        'right' => '10%',
-        'width' => '20%',
-        'maxWidth' => '500px',
-    ],
+    'alt' => 'Video',
+    'position' => ['top' => '0%', 'right' => '10%', 'width' => '20%', 'maxWidth' => '500px'],
 ]],
-```
-
-Portal добавляет `playerOverlays` только в `proto=player` capability-ответ и
-только когда у авторизованного пользователя включён `hideArchive`. Произвольный
-HTML backend не передаёт: SesameDVR создаёт разрешённые элементы из
-структурированного описания. Процентные координаты и размеры считаются от
-фактического прямоугольника видеокадра, поэтому сохраняются при повороте экрана
-и не включают чёрные поля `object-fit: contain`.
-
-SesameDVR использует этот ответ для `playback_info.json`,
-`recording_status.json`, `timeline_ranges.json`, `motion_events.json` и
-`timelapse_segments.json`: endpoints остаются `200`, но возвращают пустое
-состояние архива/таймлайна, чтобы embed player не показывал архив и доступный
-time-range.
-
-Если доступ разрешён и оригинальный URI соответствует
-`/<stream>/archive-<from>-<duration>.mp4`, Portal пишет в audit событие
-`archive.download` с actor user, `camera_id`, `stream`, `from`, `duration`,
-методом и IP (`X-Forwarded-For`/`X-Real-IP`/`REMOTE_ADDR`). Для этого DVR/nginx
-должен передавать оригинальный URI в `uri`, `path`, `request_uri`,
-`original_uri` или заголовке `X-Original-URI`. Значения `from` и `duration`
-относятся к запрошенной записи. IP может принадлежать DVR или прокси.
-[Пример в журнале Portal](user-manual/index.html#export-watermark).
-
-Примеры:
-
-```bash
-curl 'https://portal.example.com/api/sesamedvr/auth?token=<token>&stream=camera-1'
-```
-
-```bash
-curl 'https://portal.example.com/api/sesamedvr/auth?uri=/camera-1/embed.html?token=<token>'
 ```
 
 ### Маркировка MP4
 
-Если SesameDVR и SesamePortal поддерживают маркировку, при выгрузке
-архива или таймлапса пользователем DVR отдельно
-запрашивает у Portal разрешение с `operation=archive_mp4_export`,
-`proto=hls`, `dvr=true` и `uri` без строки запроса. Решение для HLS-плейлиста
-из кеша к этому запросу не применяется.
+Для каждой выгрузки записи или таймлапса совместимый DVR отдельно запрашивает разрешение с `operation=archive_mp4_export`, `proto=hls`, `dvr=true` и `uri` без строки запроса. Кешированное разрешение HLS для этого не используется.
 
-Если камера требует водяной знак, доступ разрешён и у пользователя нет
-исключения `skipMp4Watermark`, Portal берёт логин из
-учётной записи, интенсивность — из настроек камеры и возвращает, например,
+Если у камеры `watermarkEnabled=true` и пользователь не освобождён от маркировки, Portal возвращает логин для встраивания в кадры.
 
 ```json
-{"export_watermark":{"login":"demo_operator","intensity":16}}
+{"export_watermark":{"login":"demo.viewer","intensity":16}}
 ```
 
-Если на камере знак отключён или у пользователя включено исключение,
-Portal возвращает обычный ответ `ok` без `export_watermark`. При скрытом
-архиве Portal отклоняет экспорт с `403 archive_denied`. Если запрос идёт
-с токеном клиента RBT, а для камеры нужен персональный логин, Portal
-возвращает `403 watermark_identity_required`. Для работы функции нужны
-совместимые версии обоих компонентов.
+Чтобы [освободить одного пользователя от маркировки MP4](user-manual/index.html#watermark-exemption), администратор может передать `PATCH /users/42` с телом `{"skipMp4Watermark":true}`. Исключение действует для архива и таймлапса всех доступных камер. Оно не открывает архив и не скрывает надпись в плеере или на видеостене.
 
-## Outbound SesameDVR API calls
+Если маркировка выключена или пользователь освобождён от неё, обычный разрешённый экспорт получает `ok`. При скрытом архиве возвращается `403 archive_denied`. Когда для маркировки нужен логин Portal, а используется токен клиента RBT, возможен `403 watermark_identity_required`.
 
-Portal использует следующие методы API управления SesameDVR.
+## Как Portal обращается к DVR
 
-- `GET /api/system/version`;
-- `GET /api/system/status`;
-- `GET /api/streams`;
-- `GET /api/streams/<name>`;
-- `POST /api/streams`;
-- `PUT /api/streams/<name>`;
-- `DELETE /api/streams/<name>?purge=true`.
+Для связи с DVR портал использует токен управления сервера в `X-Management-Token`. Он нужен только для запросов Portal к DVR. Статический токен пользователя Portal применяется к запросам клиента к Portal.
 
-Portal передаёт management token в header:
+| Задача | Методы на DVR |
+| --- | --- |
+| Проверка сервера и обновление показателей | `GET /api/system/version`, `GET /api/system/status`, `GET /api/streams` |
+| Просмотр и синхронизация настроек потока | `GET /api/streams/{name}`, `POST /api/streams`, `PUT /api/streams/{name}` |
+| Удаление потока вместе с записью по явному запросу | `DELETE /api/streams/{name}?purge=true` |
 
-```text
-X-Management-Token: <token>
+## Ошибки
+
+В JSON API проверяйте HTTP-статус и `error.code`. Текст `message` поясняет причину. Для `/api/sesamedvr/auth` используйте отдельную [таблицу ответов](#авторизация-запросов-sesamedvr).
+
+```json
+{"error":{"code":"validation_failed","message":"name is required"}}
 ```
 
-SesamePortal хранит токен управления DVR в зашифрованном виде.
+| HTTP | `error.code` | Что проверить |
+| --- | --- | --- |
+| `400` | `invalid_json` | Проверьте синтаксис. Передайте JSON-объект с полями. |
+| `401` | `unauthorized` | Проверьте статический токен или сеанс и состояние учётной записи. |
+| `403` | `forbidden` | Требуется роль администратора. |
+| `403` | `ip_denied` | Проверьте IP клиента и разрешённые сети. |
+| `403` | `session_required` | При лимите сеансов запрашивайте `/playback` в активном сеансе. |
+| `404` | `not_found` | Проверьте путь, ID и доступ. Чужая видеостена или недоступная камера также возвращает `404`. |
+| `405` | `method_not_allowed` | Сверьте метод с таблицей операций. |
+| `409` | `playback_unavailable` | Проверьте адрес и блокировку DVR, а также имя потока. |
+| `409` | `login_exists`, `camera_name_exists`, `group_id_exists` | Проверьте конфликт логина, названия камеры или заданного ID группы. |
+| `419` | `csrf_mismatch` | Обновите токен CSRF для текущего сеанса. |
+| `422` | `validation_failed`, `invalid_stream_name` | Проверьте обязательные поля, формат имени и существование указанных ID. Если есть `field` и `missingIds`, исправьте эту связь. |
+| `422` | `invalid_video_wall` | Смотрите `error.reason`. Возможны `wall.invalidName`, `wall.invalidGrid`, `wall.invalidSelection` и `wall.cameraUnavailable`. |
+| `502` | `dvr_delete_failed` | Проверьте режим камеры и состояние потока на DVR перед повтором. |
+| `500` | `internal_error` | Сохраните время запроса, метод и статус для диагностики, исключив токены и пароли. |
+
+## Указатель методов
+
+В указателе приведены полные пути. Запрос проверки прав к Portal выполняет SesameDVR.
+
+| Путь | Методы | Раздел |
+| --- | --- | --- |
+| `/api/portal/v1` | GET | [GET /api/portal/v1](#get-apiportalv1) |
+| `/api/portal/v1/audit` | GET | [GET /api/portal/v1/audit](#get-apiportalv1audit) |
+| `/api/portal/v1/cameras` | GET, POST | [/api/portal/v1/cameras](#apiportalv1cameras) |
+| `/api/portal/v1/cameras/{camera}` | GET, PUT, PATCH, DELETE | [Привязка и изменение камеры](#привязка-и-изменение-камеры) |
+| `/api/portal/v1/cameras/{camera}/sync` | POST | [Как проверить синхронизацию](#как-проверить-синхронизацию) |
+| `/api/portal/v1/cameras/{id}/playback` | GET | [GET /api/portal/v1/cameras/{id}/playback](#get-apiportalv1camerasidplayback) |
+| `/api/portal/v1/dashboard` | GET, POST | [Мониторинг и аудит](#мониторинг-и-аудит) |
+| `/api/portal/v1/favorites` | GET | [/api/portal/v1/favorites](#apiportalv1favorites) |
+| `/api/portal/v1/favorites/{cameraId}` | PUT, POST, DELETE | [/api/portal/v1/favorites](#apiportalv1favorites) |
+| `/api/portal/v1/groups` | GET, POST | [/api/portal/v1/groups](#apiportalv1groups) |
+| `/api/portal/v1/groups/{id}` | GET, PATCH, PUT, DELETE | [/api/portal/v1/groups](#apiportalv1groups) |
+| `/api/portal/v1/groups/{id}/cameras` | GET, PUT, PATCH, POST, DELETE | [Пользователи и камеры группы](#пользователи-и-камеры-группы) |
+| `/api/portal/v1/groups/{id}/children` | GET, POST | [Пользователи и камеры группы](#пользователи-и-камеры-группы) |
+| `/api/portal/v1/groups/{id}/users` | GET, PUT, PATCH, POST, DELETE | [Пользователи и камеры группы](#пользователи-и-камеры-группы) |
+| `/api/portal/v1/me` | GET | [GET /api/portal/v1/me](#get-apiportalv1me) |
+| `/api/portal/v1/servers` | GET, POST | [/api/portal/v1/servers](#apiportalv1servers) |
+| `/api/portal/v1/servers/{id}` | GET, PATCH, PUT, DELETE | [/api/portal/v1/servers](#apiportalv1servers) |
+| `/api/portal/v1/servers/{id}/check` | POST | [/api/portal/v1/servers](#apiportalv1servers) |
+| `/api/portal/v1/servers/{id}/refresh` | POST | [/api/portal/v1/servers](#apiportalv1servers) |
+| `/api/portal/v1/users` | GET, POST | [/api/portal/v1/users](#apiportalv1users) |
+| `/api/portal/v1/users/{id}` | GET, PATCH, PUT, DELETE | [/api/portal/v1/users](#apiportalv1users) |
+| `/api/portal/v1/users/{id}/static-token` | POST, DELETE | [Статический токен](#статический-токен) |
+| `/api/portal/v1/video-walls` | GET, POST | [Видеостены: /api/portal/v1/video-walls](#видеостены-apiportalv1video-walls) |
+| `/api/portal/v1/video-walls/{id}` | GET, PUT, PATCH, DELETE | [Видеостены: /api/portal/v1/video-walls](#видеостены-apiportalv1video-walls) |
+| `/api/sesamedvr/auth` | GET | [GET /api/sesamedvr/auth](#get-apisesamedvrauth) |

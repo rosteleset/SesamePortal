@@ -11,6 +11,8 @@ SesameDVR. Он управляет DVR-серверами, пользовате�
 
 [Открыть руководство на английском языке](https://rosteleset.github.io/SesamePortal/user-manual/en/).
 
+[API SesameDVR](docs/sesame-dvr-api.ru.md) · [API SesamePortal](docs/SESAME-PORTAL-API.ru.md) · [Документация и Swagger UI](https://rosteleset.github.io/SesamePortal/)
+
 Переключатель **RU / EN** рядом с оглавлением открывает тот же раздел на другом языке.
 Чтобы переключать язык без интернета, сохраните [index.html](docs/user-manual/index.html) и [index.en.html](docs/user-manual/index.en.html) в одной папке под этими именами.
 

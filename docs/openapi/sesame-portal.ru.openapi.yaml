@@ -1,0 +1,3606 @@
+openapi: 3.1.0
+info:
+  title: SesamePortal HTTP API
+  version: '2026-12-29'
+  description: Используйте токен пользователя Portal или сеанс браузера. Начните с /me, затем запросите список камер
+    и ссылки на просмотр. Идентификаторы относятся к Portal. Для административных операций нужна роль admin. Адреса
+    и значения в примерах вымышлены.
+    Схема охватывает JSON API v1. Проверка прав по запросу SesameDVR описана отдельно в справочнике Portal.
+servers:
+- url: https://portal.example.org
+  description: Пример адреса. Укажите свой сервер.
+tags:
+- name: Начало работы
+- name: Просмотр камер
+- name: Избранное
+- name: Видеостены
+- name: Управление камерами
+  description: Только для администраторов
+- name: Пользователи
+  description: Только для администраторов
+- name: Группы и состав
+  description: Только для администраторов
+- name: Серверы DVR
+  description: Только для администраторов
+- name: Мониторинг и аудит
+  description: Только для администраторов
+paths:
+  /api/portal/v1:
+    get:
+      tags:
+      - Начало работы
+      summary: Получить список ресурсов API
+      operationId: describePortal
+      security: []
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  name:
+                    type: string
+                  version:
+                    type: string
+                  resources:
+                    type: array
+                    items:
+                      type: string
+              example:
+                name: SesamePortal API
+                version: v1
+                resources:
+                - me
+                - dashboard
+                - users
+                - groups
+                - servers
+                - cameras
+                - favorites
+                - video-walls
+                - audit
+  /api/portal/v1/me:
+    get:
+      tags:
+      - Начало работы
+      summary: Проверить авторизацию и получить свой профиль
+      operationId: getCurrentUser
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: '#/components/schemas/User'
+              example:
+                user:
+                  id: 4
+                  login: viewer-demo
+                  role: user
+                  groupIds:
+                  - 7
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+  /api/portal/v1/cameras:
+    get:
+      tags:
+      - Просмотр камер
+      summary: Найти камеры
+      operationId: listCameras
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      parameters:
+      - in: query
+        name: q
+        required: false
+        schema:
+          type: string
+        description: Строка поиска
+      - in: query
+        name: page
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+      - in: query
+        name: pageSize
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 500
+          default: 25
+      - in: query
+        name: scope
+        required: false
+        schema:
+          type: string
+          enum:
+          - all
+          - accessible
+        description: Укажите accessible, чтобы получить доступные зрителю камеры даже от имени администратора.
+        example: accessible
+      - in: query
+        name: filter
+        required: false
+        schema:
+          type: string
+        description: all, favorites или group:ID
+        example: all
+      - in: query
+        name: groupId
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+        description: ID группы
+        example: 7
+      - in: query
+        name: groupIds
+        required: false
+        schema:
+          type: string
+        description: ID групп через запятую. Учитываются подгруппы. Параметр имеет приоритет над groupId и filter.
+        example: 7,8
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cameras:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Camera'
+                  pagination:
+                    $ref: '#/components/schemas/Pagination'
+                required:
+                - cameras
+                - pagination
+              example:
+                cameras:
+                - id: 133
+                  dvrStreamName: entrance-01
+                  displayName: Главный вход
+                  serverId: 1
+                pagination:
+                  total: 1
+                  page: 1
+                  pageSize: 25
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+    post:
+      tags:
+      - Управление камерами
+      summary: Добавить камеру
+      operationId: createCamera
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      description: Если запрошена синхронизация, проверьте sync.ok и sync.message даже при успешном HTTP-ответе.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewCamera'
+            example:
+              displayName: Главный вход
+              serverId: 1
+              dvrControlMode: managed
+              dvrStreamName: entrance-01
+              sourceUrl: rtsp://192.0.2.21/live
+              archiveEnabled: true
+              retentionDays: 7d
+      responses:
+        '201':
+          description: Объект создан
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CameraSaved'
+              example:
+                camera:
+                  id: 133
+                  dvrStreamName: entrance-01
+                  displayName: Главный вход
+                  serverId: 1
+                sync:
+                  ok: true
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+  /api/portal/v1/cameras/{camera}:
+    get:
+      tags:
+      - Просмотр камер
+      summary: Получить сведения о камере и её группах
+      operationId: getCamera
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      parameters:
+      - in: path
+        name: camera
+        required: true
+        schema:
+          type: string
+          minLength: 1
+        description: ID камеры или имя потока DVR. Совпадающий числовой ID имеет приоритет.
+        example: entrance-01
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  camera:
+                    $ref: '#/components/schemas/Camera'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+    put:
+      tags:
+      - Управление камерами
+      summary: Изменить параметры камеры
+      operationId: putCamera
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      description: Если запрошена синхронизация, проверьте sync.ok и sync.message даже при успешном HTTP-ответе.
+      parameters:
+      - in: path
+        name: camera
+        required: true
+        schema:
+          type: string
+          minLength: 1
+        description: ID камеры или имя потока DVR. Совпадающий числовой ID имеет приоритет.
+        example: entrance-01
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CameraChanges'
+            example:
+              retentionDays: 14d
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CameraSaved'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+    patch:
+      tags:
+      - Управление камерами
+      summary: Изменить параметры камеры
+      operationId: patchCamera
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      description: Если запрошена синхронизация, проверьте sync.ok и sync.message даже при успешном HTTP-ответе.
+      parameters:
+      - in: path
+        name: camera
+        required: true
+        schema:
+          type: string
+          minLength: 1
+        description: ID камеры или имя потока DVR. Совпадающий числовой ID имеет приоритет.
+        example: entrance-01
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CameraChanges'
+            example:
+              retentionDays: 14d
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CameraSaved'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+    delete:
+      tags:
+      - Управление камерами
+      summary: Удалить камеру из Portal
+      operationId: deleteCamera
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      description: По умолчанию поток и записи остаются на DVR. Для управляемого потока purge=true также запрашивает
+        необратимое удаление потока и записей.
+      parameters:
+      - in: path
+        name: camera
+        required: true
+        schema:
+          type: string
+          minLength: 1
+        description: ID камеры или имя потока DVR. Совпадающий числовой ID имеет приоритет.
+        example: entrance-01
+      - in: query
+        name: purge
+        required: false
+        schema:
+          type: boolean
+          default: false
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  dvr:
+                    anyOf:
+                    - $ref: '#/components/schemas/SyncResult'
+                    - type: 'null'
+        '502':
+          description: Ошибка удаления на DVR
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortalError'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+  /api/portal/v1/cameras/{id}/playback:
+    get:
+      tags:
+      - Просмотр камер
+      summary: Получить ссылки на плеер, эфир и превью
+      operationId: getPlaybackUrls
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      description: Сохраняйте все параметры ссылки и не раскрывайте её другим пользователям. Для архивного превью
+        добавьте к previewMp4 параметр time в секундах Unix. При 403 проверьте session_required при лимите сеансов
+        и ip_denied при ограничении сети. При 409 код ошибки — playback_unavailable.
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Числовой ID камеры в Portal
+        example: 133
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cameraId:
+                    type: integer
+                    minimum: 1
+                  serverId:
+                    type: integer
+                    minimum: 1
+                  dvrStreamName:
+                    type: string
+                  urls:
+                    $ref: '#/components/schemas/PlaybackUrls'
+              example:
+                cameraId: 133
+                serverId: 1
+                dvrStreamName: entrance-01
+                urls:
+                  embed: https://dvr.example.org/entrance-01/embed.html?dvr=true&token=DEMO
+                  previewMp4: https://dvr.example.org/entrance-01/preview.mp4?token=DEMO
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+  /api/portal/v1/favorites:
+    get:
+      tags:
+      - Избранное
+      summary: Получить избранные камеры
+      operationId: listFavorites
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      parameters:
+      - in: query
+        name: q
+        required: false
+        schema:
+          type: string
+        description: Строка поиска
+      - in: query
+        name: page
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+      - in: query
+        name: pageSize
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 500
+          default: 25
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cameraIds:
+                    type: array
+                    items:
+                      type: integer
+                      minimum: 1
+                    uniqueItems: true
+                  cameras:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Camera'
+                  pagination:
+                    $ref: '#/components/schemas/Pagination'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+  /api/portal/v1/favorites/{cameraId}:
+    put:
+      tags:
+      - Избранное
+      summary: Добавить камеру в избранное
+      operationId: setFavorite
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      parameters:
+      - in: path
+        name: cameraId
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Числовой ID камеры в Portal
+        example: 133
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  favorite:
+                    type: boolean
+              example:
+                ok: true
+                favorite: true
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+    post:
+      tags:
+      - Избранное
+      summary: Добавить камеру в избранное
+      operationId: addFavorite
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      parameters:
+      - in: path
+        name: cameraId
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Числовой ID камеры в Portal
+        example: 133
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  favorite:
+                    type: boolean
+              example:
+                ok: true
+                favorite: true
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+    delete:
+      tags:
+      - Избранное
+      summary: Убрать камеру из избранного
+      operationId: removeFavorite
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      parameters:
+      - in: path
+        name: cameraId
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Числовой ID камеры в Portal
+        example: 133
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  favorite:
+                    type: boolean
+              example:
+                ok: true
+                favorite: false
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+  /api/portal/v1/video-walls:
+    get:
+      tags:
+      - Видеостены
+      summary: Получить список видеостен
+      operationId: listVideoWalls
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      description: Администраторы видят все видеостены. Остальные пользователи видят свои.
+      parameters:
+      - in: query
+        name: page
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+      - in: query
+        name: pageSize
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 25
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/VideoWall'
+                  pagination:
+                    $ref: '#/components/schemas/Pagination'
+                required:
+                - data
+                - pagination
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+    post:
+      tags:
+      - Видеостены
+      summary: Создать видеостену
+      operationId: createVideoWall
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      description: Для сеанса браузера передайте X-CSRF-Token. При статическом токене заголовок CSRF не требуется.
+      parameters:
+      - in: header
+        name: X-CSRF-Token
+        required: false
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 255
+                rows:
+                  type: integer
+                  minimum: 1
+                  maximum: 6
+                columns:
+                  type: integer
+                  minimum: 1
+                  maximum: 6
+                cameraIds:
+                  type: array
+                  items:
+                    type: integer
+                    minimum: 1
+                  minItems: 1
+                  maxItems: 36
+                  uniqueItems: true
+                  description: В порядке показа. Число разных камер ограничено произведением строк и столбцов.
+              required:
+              - name
+              - cameraIds
+            example:
+              name: Вход
+              rows: 1
+              columns: 2
+              cameraIds:
+              - 133
+              - 134
+      responses:
+        '201':
+          description: Объект создан
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/VideoWall'
+        '419':
+          description: Ошибка проверки CSRF
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortalError'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+  /api/portal/v1/video-walls/{id}:
+    get:
+      tags:
+      - Видеостены
+      summary: Получить видеостену
+      operationId: getVideoWall
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Идентификатор записи в Portal
+        example: 7
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/VideoWall'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+    put:
+      tags:
+      - Видеостены
+      summary: Обновить видеостену
+      operationId: updateVideoWall
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      description: Для сеанса браузера передайте X-CSRF-Token. При статическом токене заголовок CSRF не требуется.
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Идентификатор записи в Portal
+        example: 7
+      - in: header
+        name: X-CSRF-Token
+        required: false
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VideoWallChanges'
+            example:
+              name: Вход
+              rows: 1
+              columns: 2
+              cameraIds:
+              - 133
+              - 134
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/VideoWall'
+        '419':
+          description: Ошибка проверки CSRF
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortalError'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+    patch:
+      tags:
+      - Видеостены
+      summary: Изменить параметры видеостены
+      operationId: patchVideoWall
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      description: Для сеанса браузера передайте X-CSRF-Token. При статическом токене заголовок CSRF не требуется.
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Идентификатор записи в Portal
+        example: 7
+      - in: header
+        name: X-CSRF-Token
+        required: false
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VideoWallChanges'
+            example:
+              name: Вход
+              rows: 1
+              columns: 2
+              cameraIds:
+              - 133
+              - 134
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/VideoWall'
+        '419':
+          description: Ошибка проверки CSRF
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortalError'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+    delete:
+      tags:
+      - Видеостены
+      summary: Удалить видеостену
+      operationId: deleteVideoWall
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      description: Для сеанса браузера передайте X-CSRF-Token. При статическом токене заголовок CSRF не требуется.
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Идентификатор записи в Portal
+        example: 7
+      - in: header
+        name: X-CSRF-Token
+        required: false
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Выполнено, тело ответа отсутствует
+        '419':
+          description: Ошибка проверки CSRF
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortalError'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+  /api/portal/v1/cameras/{camera}/sync:
+    post:
+      tags:
+      - Управление камерами
+      summary: Повторить синхронизацию камеры с DVR
+      operationId: syncCamera
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      description: Проверьте поля ok и message в корне ответа.
+      parameters:
+      - in: path
+        name: camera
+        required: true
+        schema:
+          type: string
+          minLength: 1
+        description: ID камеры или имя потока DVR. Совпадающий числовой ID имеет приоритет.
+        example: entrance-01
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncResult'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+  /api/portal/v1/users:
+    get:
+      tags:
+      - Пользователи
+      summary: Получить список пользователей
+      operationId: listUsers
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      parameters:
+      - in: query
+        name: q
+        required: false
+        schema:
+          type: string
+        description: Строка поиска
+      - in: query
+        name: page
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+      - in: query
+        name: pageSize
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+          default: 25
+      - in: query
+        name: groupId
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+        description: ID группы
+        example: 7
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  users:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/User'
+                  pagination:
+                    $ref: '#/components/schemas/Pagination'
+                required:
+                - users
+                - pagination
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+    post:
+      tags:
+      - Пользователи
+      summary: Создать пользователя
+      operationId: createUser
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      description: Укажите пароль длиной от шести символов.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewUser'
+            example:
+              login: viewer-demo
+              password: REPLACE_BEFORE_USE
+              role: user
+              groupIds:
+              - 7
+      responses:
+        '201':
+          description: Объект создан
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+  /api/portal/v1/users/{id}:
+    get:
+      tags:
+      - Пользователи
+      summary: Получить пользователя
+      operationId: getUser
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Идентификатор записи в Portal
+        example: 7
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+    patch:
+      tags:
+      - Пользователи
+      summary: Изменить пользователя
+      operationId: patchUser
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      description: Чтобы оставить пароль прежним, пропустите поле password.
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Идентификатор записи в Portal
+        example: 7
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserChanges'
+            example:
+              hideArchive: true
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+    put:
+      tags:
+      - Пользователи
+      summary: Изменить пользователя
+      operationId: putUser
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      description: Чтобы оставить пароль прежним, пропустите поле password.
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Идентификатор записи в Portal
+        example: 7
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserChanges'
+            example:
+              hideArchive: true
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+    delete:
+      tags:
+      - Пользователи
+      summary: Удалить пользователя
+      operationId: deleteUser
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Идентификатор записи в Portal
+        example: 7
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+  /api/portal/v1/groups:
+    get:
+      tags:
+      - Группы и состав
+      summary: Получить список групп
+      operationId: listGroups
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      parameters:
+      - in: query
+        name: q
+        required: false
+        schema:
+          type: string
+        description: Строка поиска
+      - in: query
+        name: page
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+      - in: query
+        name: pageSize
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+          default: 25
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  groups:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Group'
+                  pagination:
+                    $ref: '#/components/schemas/Pagination'
+                required:
+                - groups
+                - pagination
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+    post:
+      tags:
+      - Группы и состав
+      summary: Создать группу
+      operationId: createGroup
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewGroup'
+            example:
+              name: Объект А
+              cameraIds:
+              - 133
+      responses:
+        '201':
+          description: Объект создан
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  group:
+                    $ref: '#/components/schemas/Group'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+  /api/portal/v1/groups/{id}:
+    get:
+      tags:
+      - Группы и состав
+      summary: Получить группу
+      operationId: getGroup
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Идентификатор записи в Portal
+        example: 7
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  group:
+                    $ref: '#/components/schemas/Group'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+    patch:
+      tags:
+      - Группы и состав
+      summary: Изменить группу
+      operationId: patchGroup
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      description: Передайте только изменяемые поля.
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Идентификатор записи в Portal
+        example: 7
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GroupChanges'
+            example:
+              description: Камеры в холле
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  group:
+                    $ref: '#/components/schemas/Group'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+    put:
+      tags:
+      - Группы и состав
+      summary: Изменить группу
+      operationId: putGroup
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      description: Передайте только изменяемые поля.
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Идентификатор записи в Portal
+        example: 7
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GroupChanges'
+            example:
+              description: Камеры в холле
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  group:
+                    $ref: '#/components/schemas/Group'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+    delete:
+      tags:
+      - Группы и состав
+      summary: Удалить группу
+      operationId: deleteGroup
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Идентификатор записи в Portal
+        example: 7
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+  /api/portal/v1/servers:
+    get:
+      tags:
+      - Серверы DVR
+      summary: Получить список серверов DVR
+      operationId: listServers
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      parameters:
+      - in: query
+        name: q
+        required: false
+        schema:
+          type: string
+        description: Строка поиска
+      - in: query
+        name: page
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+      - in: query
+        name: pageSize
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+          default: 25
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  servers:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Server'
+                  pagination:
+                    $ref: '#/components/schemas/Pagination'
+                required:
+                - servers
+                - pagination
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+    post:
+      tags:
+      - Серверы DVR
+      summary: Создать сервер DVR
+      operationId: createServer
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewServer'
+            example:
+              name: DVR 1
+              baseUrl: https://dvr.example.org
+      responses:
+        '201':
+          description: Объект создан
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  server:
+                    $ref: '#/components/schemas/Server'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+  /api/portal/v1/servers/{id}:
+    get:
+      tags:
+      - Серверы DVR
+      summary: Получить сервер DVR
+      operationId: getServer
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Идентификатор записи в Portal
+        example: 7
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  server:
+                    $ref: '#/components/schemas/Server'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+    patch:
+      tags:
+      - Серверы DVR
+      summary: Изменить сервер DVR
+      operationId: patchServer
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      description: Передайте только изменяемые поля.
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Идентификатор записи в Portal
+        example: 7
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServerChanges'
+            example:
+              name: DVR 2
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  server:
+                    $ref: '#/components/schemas/Server'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+    put:
+      tags:
+      - Серверы DVR
+      summary: Изменить сервер DVR
+      operationId: putServer
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      description: Передайте только изменяемые поля.
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Идентификатор записи в Portal
+        example: 7
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServerChanges'
+            example:
+              name: DVR 2
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  server:
+                    $ref: '#/components/schemas/Server'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+    delete:
+      tags:
+      - Серверы DVR
+      summary: Удалить сервер DVR
+      operationId: deleteServer
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Идентификатор записи в Portal
+        example: 7
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+  /api/portal/v1/users/{id}/static-token:
+    post:
+      tags:
+      - Пользователи
+      summary: Выпустить или заменить статический токен
+      operationId: issueStaticToken
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      description: Токен показывается один раз. При замене прежний токен перестаёт действовать.
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Идентификатор записи в Portal
+        example: 7
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token:
+                    type: string
+                    readOnly: true
+                required:
+                - token
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+    delete:
+      tags:
+      - Пользователи
+      summary: Отозвать статический токен
+      operationId: revokeStaticToken
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Идентификатор записи в Portal
+        example: 7
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+  /api/portal/v1/groups/{id}/children:
+    get:
+      tags:
+      - Группы и состав
+      summary: Получить список непосредственных подгрупп
+      operationId: listChildGroups
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Идентификатор записи в Portal
+        example: 7
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  group:
+                    $ref: '#/components/schemas/Group'
+                  children:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Group'
+                  childGroupIds:
+                    type: array
+                    items:
+                      type: integer
+                      minimum: 1
+                    uniqueItems: true
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+    post:
+      tags:
+      - Группы и состав
+      summary: Создать подгруппу
+      operationId: addSubgroup
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Идентификатор записи в Portal
+        example: 7
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewGroup'
+            example:
+              name: Приёмная
+      responses:
+        '201':
+          description: Объект создан
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  group:
+                    $ref: '#/components/schemas/Group'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+  /api/portal/v1/groups/{id}/users:
+    get:
+      tags:
+      - Группы и состав
+      summary: Показать пользователей группы
+      operationId: listGroupUsers
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Идентификатор записи в Portal
+        example: 7
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupUsers'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+    put:
+      tags:
+      - Группы и состав
+      summary: Заменить список пользователей группы
+      operationId: putGroupUsers
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      description: Заменяет весь список. Пустой массив удаляет все связи этого типа.
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Идентификатор записи в Portal
+        example: 7
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                userIds:
+                  type: array
+                  items:
+                    type: integer
+                    minimum: 1
+                  minItems: 0
+                  uniqueItems: true
+              required:
+              - userIds
+            example:
+              userIds:
+              - 4
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupUsers'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+    patch:
+      tags:
+      - Группы и состав
+      summary: Заменить список пользователей группы
+      operationId: patchGroupUsers
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      description: Заменяет весь список. Пустой массив удаляет все связи этого типа.
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Идентификатор записи в Portal
+        example: 7
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                userIds:
+                  type: array
+                  items:
+                    type: integer
+                    minimum: 1
+                  minItems: 0
+                  uniqueItems: true
+              required:
+              - userIds
+            example:
+              userIds:
+              - 4
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupUsers'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+    post:
+      tags:
+      - Группы и состав
+      summary: Добавить пользователей в группу
+      operationId: postGroupUsers
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      description: Изменяются только связи с группой.
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Идентификатор записи в Portal
+        example: 7
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                userIds:
+                  type: array
+                  items:
+                    type: integer
+                    minimum: 1
+                  minItems: 1
+                  uniqueItems: true
+              required:
+              - userIds
+            example:
+              userIds:
+              - 4
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupUsers'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+    delete:
+      tags:
+      - Группы и состав
+      summary: Исключить пользователей из группы
+      operationId: deleteGroupUsers
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      description: Изменяются только связи с группой.
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Идентификатор записи в Portal
+        example: 7
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                userIds:
+                  type: array
+                  items:
+                    type: integer
+                    minimum: 1
+                  minItems: 1
+                  uniqueItems: true
+              required:
+              - userIds
+            example:
+              userIds:
+              - 4
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupUsers'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+  /api/portal/v1/groups/{id}/cameras:
+    get:
+      tags:
+      - Группы и состав
+      summary: Показать камеры группы
+      operationId: listGroupCameras
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Идентификатор записи в Portal
+        example: 7
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupCameras'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+    put:
+      tags:
+      - Группы и состав
+      summary: Заменить список камер группы
+      operationId: putGroupCameras
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      description: Заменяет весь список. Пустой массив удаляет все связи этого типа.
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Идентификатор записи в Portal
+        example: 7
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                cameraIds:
+                  type: array
+                  items:
+                    type: integer
+                    minimum: 1
+                  minItems: 0
+                  uniqueItems: true
+              required:
+              - cameraIds
+            example:
+              cameraIds:
+              - 133
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupCameras'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+    patch:
+      tags:
+      - Группы и состав
+      summary: Заменить список камер группы
+      operationId: patchGroupCameras
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      description: Заменяет весь список. Пустой массив удаляет все связи этого типа.
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Идентификатор записи в Portal
+        example: 7
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                cameraIds:
+                  type: array
+                  items:
+                    type: integer
+                    minimum: 1
+                  minItems: 0
+                  uniqueItems: true
+              required:
+              - cameraIds
+            example:
+              cameraIds:
+              - 133
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupCameras'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+    post:
+      tags:
+      - Группы и состав
+      summary: Добавить камеры в группу
+      operationId: postGroupCameras
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      description: Изменяются только связи с группой.
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Идентификатор записи в Portal
+        example: 7
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                cameraIds:
+                  type: array
+                  items:
+                    type: integer
+                    minimum: 1
+                  minItems: 1
+                  uniqueItems: true
+              required:
+              - cameraIds
+            example:
+              cameraIds:
+              - 133
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupCameras'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+    delete:
+      tags:
+      - Группы и состав
+      summary: Исключить камеры из группы
+      operationId: deleteGroupCameras
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      description: Изменяются только связи с группой.
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Идентификатор записи в Portal
+        example: 7
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                cameraIds:
+                  type: array
+                  items:
+                    type: integer
+                    minimum: 1
+                  minItems: 1
+                  uniqueItems: true
+              required:
+              - cameraIds
+            example:
+              cameraIds:
+              - 133
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupCameras'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+  /api/portal/v1/servers/{id}/check:
+    post:
+      tags:
+      - Серверы DVR
+      summary: Проверить подключение к DVR
+      operationId: checkServer
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Идентификатор записи в Portal
+        example: 7
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncResult'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+  /api/portal/v1/servers/{id}/refresh:
+    post:
+      tags:
+      - Серверы DVR
+      summary: Обновить показатели DVR
+      operationId: refreshServer
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Идентификатор записи в Portal
+        example: 7
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerMetricsResult'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+  /api/portal/v1/dashboard:
+    get:
+      tags:
+      - Мониторинг и аудит
+      summary: Получить сводку и состояние серверов
+      operationId: getDashboard
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  counts:
+                    type: object
+                    properties:
+                      users:
+                        type: integer
+                      groups:
+                        type: integer
+                      servers:
+                        type: integer
+                      cameras:
+                        type: integer
+                  servers:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Server'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+    post:
+      tags:
+      - Мониторинг и аудит
+      summary: Обновить показатели на панели мониторинга
+      operationId: refreshDashboard
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      description: Передайте serverId для одного сервера. Для всех активных серверов отправьте запрос без тела.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                serverId:
+                  type: integer
+                  minimum: 1
+              required:
+              - serverId
+            example:
+              serverId: 1
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                oneOf:
+                - $ref: '#/components/schemas/ServerMetricsResult'
+                - type: object
+                  properties:
+                    results:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/ServerMetricsResult'
+                  required:
+                  - results
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+  /api/portal/v1/audit:
+    get:
+      tags:
+      - Мониторинг и аудит
+      summary: Найти события в журнале аудита
+      operationId: getAudit
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      description: Событие archive.download подтверждает разрешение на выгрузку. Передача файла может завершиться
+        ошибкой.
+      parameters:
+      - in: query
+        name: q
+        required: false
+        schema:
+          type: string
+        description: Строка поиска
+      - in: query
+        name: page
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+      - in: query
+        name: pageSize
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 500
+          default: 50
+      - in: query
+        name: action
+        required: false
+        schema:
+          type: string
+        description: Имя действия
+        example: archive.download
+      - in: query
+        name: actor
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+        description: ID пользователя
+        example: 4
+      responses:
+        '200':
+          description: Запрос выполнен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  events:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AuditEvent'
+                  pagination:
+                    $ref: '#/components/schemas/Pagination'
+                required:
+                - events
+                - pagination
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+components:
+  securitySchemes:
+    PortalToken:
+      type: http
+      scheme: bearer
+      description: Статический токен пользователя Portal. Не записывайте его в журнал.
+    PortalHeader:
+      type: apiKey
+      name: X-Portal-Token
+      in: header
+      description: Статический токен Portal
+    ApiHeader:
+      type: apiKey
+      name: X-Api-Token
+      in: header
+      description: Статический токен Portal
+    BrowserSession:
+      type: apiKey
+      name: sesame_portal
+      in: cookie
+      description: Действующий сеанс Portal. При изменении видеостен требуется токен CSRF.
+  schemas:
+    PortalError:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            field:
+              type: string
+            missingIds:
+              type: array
+              items:
+                type: integer
+                minimum: 1
+              uniqueItems: true
+          required:
+          - code
+          - message
+      required:
+      - error
+    Pagination:
+      type: object
+      properties:
+        page:
+          type: integer
+          minimum: 1
+        pageSize:
+          type: integer
+          minimum: 1
+        total:
+          type: integer
+          minimum: 0
+      required:
+      - page
+      - pageSize
+      - total
+    SyncResult:
+      type: object
+      properties:
+        ok:
+          type: boolean
+        message:
+          type: string
+      required:
+      - ok
+    User:
+      type: object
+      properties:
+        login:
+          type: string
+          minLength: 1
+        role:
+          type: string
+          enum:
+          - admin
+          - user
+        blocked:
+          type: boolean
+        hideArchive:
+          type: boolean
+        ptzAllowed:
+          type: boolean
+        groupIds:
+          type: array
+          items:
+            type: integer
+            minimum: 1
+          uniqueItems: true
+        skipMp4Watermark:
+          type: boolean
+          description: Не наносить водяной знак на MP4 этого пользователя.
+        playbackIpRanges:
+          type: string
+          description: IP-адреса или сети CIDR. Пустая строка снимает ограничение.
+        maxSessions:
+          type: integer
+          minimum: 0
+          description: Ноль снимает ограничение.
+        adminComment:
+          type: string
+        id:
+          type: integer
+          minimum: 1
+        createdAt:
+          anyOf:
+          - type: string
+          - type: 'null'
+        lastLoginAt:
+          anyOf:
+          - type: string
+          - type: 'null'
+        hasStaticToken:
+          type: boolean
+    Group:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+        parentGroupId:
+          anyOf:
+          - type: integer
+            minimum: 1
+          - type: 'null'
+        description:
+          type: string
+        blocked:
+          type: boolean
+        userIds:
+          type: array
+          items:
+            type: integer
+            minimum: 1
+          uniqueItems: true
+        cameraIds:
+          type: array
+          items:
+            type: integer
+            minimum: 1
+          uniqueItems: true
+        id:
+          type: integer
+          minimum: 1
+        parentGroupName:
+          anyOf:
+          - type: string
+          - type: 'null'
+        childGroupIds:
+          type: array
+          items:
+            type: integer
+            minimum: 1
+          uniqueItems: true
+        createdAt:
+          anyOf:
+          - type: string
+          - type: 'null'
+    Server:
+      type: object
+      properties:
+        name:
+          type: string
+        baseUrl:
+          type: string
+          format: uri
+        blocked:
+          type: boolean
+        id:
+          type: integer
+          minimum: 1
+        lastCheckAt:
+          anyOf:
+          - type: string
+          - type: 'null'
+        lastCheckResult:
+          anyOf:
+          - type: string
+          - type: 'null'
+        lastMetricsAt:
+          anyOf:
+          - type: string
+          - type: 'null'
+        hasManagementToken:
+          type: boolean
+        lastMetrics:
+          anyOf:
+          - type: object
+          - type: 'null'
+    Camera:
+      type: object
+      properties:
+        displayName:
+          type: string
+        dvrStreamName:
+          type: string
+        dvrControlMode:
+          type: string
+          enum:
+          - managed
+          - read_only
+          description: Для managed нужен адрес источника. Режим read_only связывает камеру с существующим потоком.
+        serverId:
+          anyOf:
+          - type: integer
+            minimum: 1
+          - type: 'null'
+        serverSelection:
+          type: string
+          enum:
+          - manual
+          - auto
+        sourceUrl:
+          type: string
+        groupIds:
+          type: array
+          items:
+            type: integer
+            minimum: 1
+          uniqueItems: true
+        blocked:
+          type: boolean
+        latitude:
+          anyOf:
+          - type: number
+          - type: 'null'
+        longitude:
+          anyOf:
+          - type: number
+          - type: 'null'
+        directionDeg:
+          type: integer
+        viewAngleDeg:
+          type: integer
+        archiveEnabled:
+          type: boolean
+        retentionDays:
+          type: string
+          description: Срок хранения, например 7d
+        webrtcFastStart:
+          type: boolean
+        audioCodec:
+          type: string
+        eventArchiveRetentionEnabled:
+          type: boolean
+        eventArchiveMaxDuration:
+          anyOf:
+          - type: string
+          - type: 'null'
+        eventArchiveMaxAge:
+          anyOf:
+          - type: string
+          - type: 'null'
+        timelapseEnabled:
+          type: boolean
+        timelapseFramesPerHour:
+          type: integer
+          minimum: 1
+        timelapseRetentionDays:
+          anyOf:
+          - type: string
+          - type: 'null'
+        timelapsePlaybackFps:
+          type: integer
+          minimum: 1
+        watermarkEnabled:
+          type: boolean
+        watermarkIntensity:
+          type: integer
+        id:
+          type: integer
+          minimum: 1
+        name:
+          type: string
+        serverName:
+          anyOf:
+          - type: string
+          - type: 'null'
+        eventArchiveMaxBytes:
+          anyOf:
+          - type: integer
+            format: int64
+            minimum: 0
+          - type: 'null'
+        streamUnavailable:
+          type: boolean
+        lastSyncAt:
+          anyOf:
+          - type: string
+          - type: 'null'
+        lastSyncOk:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+        lastSyncMessage:
+          anyOf:
+          - type: string
+          - type: 'null'
+        createdAt:
+          anyOf:
+          - type: string
+          - type: 'null'
+        updatedAt:
+          anyOf:
+          - type: string
+          - type: 'null'
+    NewCamera:
+      type: object
+      anyOf:
+      - required:
+        - dvrStreamName
+      - required:
+        - displayName
+      properties:
+        displayName:
+          type: string
+        dvrStreamName:
+          type: string
+        dvrControlMode:
+          type: string
+          enum:
+          - managed
+          - read_only
+          description: Для managed нужен адрес источника. Режим read_only связывает камеру с существующим потоком.
+        serverId:
+          anyOf:
+          - type: integer
+            minimum: 1
+          - type: 'null'
+        serverSelection:
+          type: string
+          enum:
+          - manual
+          - auto
+        sourceUrl:
+          type: string
+        groupIds:
+          type: array
+          items:
+            type: integer
+            minimum: 1
+          uniqueItems: true
+        blocked:
+          type: boolean
+        latitude:
+          anyOf:
+          - type: number
+          - type: 'null'
+        longitude:
+          anyOf:
+          - type: number
+          - type: 'null'
+        directionDeg:
+          type: integer
+        viewAngleDeg:
+          type: integer
+        archiveEnabled:
+          type: boolean
+        retentionDays:
+          type: string
+          description: Срок хранения, например 7d
+        webrtcFastStart:
+          type: boolean
+        audioCodec:
+          type: string
+        eventArchiveRetentionEnabled:
+          type: boolean
+        eventArchiveMaxDuration:
+          anyOf:
+          - type: string
+          - type: 'null'
+        eventArchiveMaxAge:
+          anyOf:
+          - type: string
+          - type: 'null'
+        timelapseEnabled:
+          type: boolean
+        timelapseFramesPerHour:
+          type: integer
+          minimum: 1
+        timelapseRetentionDays:
+          anyOf:
+          - type: string
+          - type: 'null'
+        timelapsePlaybackFps:
+          type: integer
+          minimum: 1
+        watermarkEnabled:
+          type: boolean
+        watermarkIntensity:
+          type: integer
+        eventArchiveMaxMb:
+          type: integer
+          minimum: 0
+        sync:
+          type: boolean
+          description: Запросить синхронизацию с DVR.
+        skipSync:
+          type: boolean
+    CameraChanges:
+      type: object
+      minProperties: 1
+      properties:
+        displayName:
+          type: string
+        dvrStreamName:
+          type: string
+        dvrControlMode:
+          type: string
+          enum:
+          - managed
+          - read_only
+          description: Для managed нужен адрес источника. Режим read_only связывает камеру с существующим потоком.
+        serverId:
+          anyOf:
+          - type: integer
+            minimum: 1
+          - type: 'null'
+        serverSelection:
+          type: string
+          enum:
+          - manual
+          - auto
+        sourceUrl:
+          type: string
+        groupIds:
+          type: array
+          items:
+            type: integer
+            minimum: 1
+          uniqueItems: true
+        blocked:
+          type: boolean
+        latitude:
+          anyOf:
+          - type: number
+          - type: 'null'
+        longitude:
+          anyOf:
+          - type: number
+          - type: 'null'
+        directionDeg:
+          type: integer
+        viewAngleDeg:
+          type: integer
+        archiveEnabled:
+          type: boolean
+        retentionDays:
+          type: string
+          description: Срок хранения, например 7d
+        webrtcFastStart:
+          type: boolean
+        audioCodec:
+          type: string
+        eventArchiveRetentionEnabled:
+          type: boolean
+        eventArchiveMaxDuration:
+          anyOf:
+          - type: string
+          - type: 'null'
+        eventArchiveMaxAge:
+          anyOf:
+          - type: string
+          - type: 'null'
+        timelapseEnabled:
+          type: boolean
+        timelapseFramesPerHour:
+          type: integer
+          minimum: 1
+        timelapseRetentionDays:
+          anyOf:
+          - type: string
+          - type: 'null'
+        timelapsePlaybackFps:
+          type: integer
+          minimum: 1
+        watermarkEnabled:
+          type: boolean
+        watermarkIntensity:
+          type: integer
+        eventArchiveMaxMb:
+          type: integer
+          minimum: 0
+        sync:
+          type: boolean
+          description: Запросить синхронизацию с DVR.
+        skipSync:
+          type: boolean
+    CameraSaved:
+      type: object
+      properties:
+        camera:
+          $ref: '#/components/schemas/Camera'
+        sync:
+          $ref: '#/components/schemas/SyncResult'
+      required:
+      - camera
+      - sync
+    PlaybackUrls:
+      type: object
+      properties:
+        embed:
+          type: string
+          format: uri
+        hls:
+          type: string
+          format: uri
+        hlsFmp4:
+          type: string
+          format: uri
+        hlsMpegTs:
+          type: string
+          format: uri
+        llHls:
+          type: string
+          format: uri
+        whep:
+          type: string
+          format: uri
+        previewMp4:
+          type: string
+          format: uri
+    VideoWall:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        rows:
+          type: integer
+          minimum: 1
+          maximum: 6
+        columns:
+          type: integer
+          minimum: 1
+          maximum: 6
+        cameraIds:
+          type: array
+          items:
+            type: integer
+            minimum: 1
+          minItems: 1
+          maxItems: 36
+          uniqueItems: true
+          description: В порядке показа. Число разных камер ограничено произведением строк и столбцов.
+        id:
+          type: integer
+          minimum: 1
+        userId:
+          type: integer
+          minimum: 1
+        ownerLogin:
+          type: string
+        createdAt:
+          type: string
+        updatedAt:
+          type: string
+    VideoWallChanges:
+      type: object
+      minProperties: 1
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        rows:
+          type: integer
+          minimum: 1
+          maximum: 6
+        columns:
+          type: integer
+          minimum: 1
+          maximum: 6
+        cameraIds:
+          type: array
+          items:
+            type: integer
+            minimum: 1
+          minItems: 1
+          maxItems: 36
+          uniqueItems: true
+          description: В порядке показа. Число разных камер ограничено произведением строк и столбцов.
+    NewUser:
+      type: object
+      properties:
+        login:
+          type: string
+          minLength: 1
+        role:
+          type: string
+          enum:
+          - admin
+          - user
+        blocked:
+          type: boolean
+        hideArchive:
+          type: boolean
+        ptzAllowed:
+          type: boolean
+        groupIds:
+          type: array
+          items:
+            type: integer
+            minimum: 1
+          uniqueItems: true
+        skipMp4Watermark:
+          type: boolean
+          description: Не наносить водяной знак на MP4 этого пользователя.
+        playbackIpRanges:
+          type: string
+          description: IP-адреса или сети CIDR. Пустая строка снимает ограничение.
+        maxSessions:
+          type: integer
+          minimum: 0
+          description: Ноль снимает ограничение.
+        adminComment:
+          type: string
+        password:
+          type: string
+          format: password
+          writeOnly: true
+      required:
+      - login
+      - password
+    UserChanges:
+      type: object
+      minProperties: 1
+      properties:
+        login:
+          type: string
+          minLength: 1
+        role:
+          type: string
+          enum:
+          - admin
+          - user
+        blocked:
+          type: boolean
+        hideArchive:
+          type: boolean
+        ptzAllowed:
+          type: boolean
+        groupIds:
+          type: array
+          items:
+            type: integer
+            minimum: 1
+          uniqueItems: true
+        skipMp4Watermark:
+          type: boolean
+          description: Не наносить водяной знак на MP4 этого пользователя.
+        playbackIpRanges:
+          type: string
+          description: IP-адреса или сети CIDR. Пустая строка снимает ограничение.
+        maxSessions:
+          type: integer
+          minimum: 0
+          description: Ноль снимает ограничение.
+        adminComment:
+          type: string
+        password:
+          type: string
+          format: password
+          writeOnly: true
+    NewGroup:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+        parentGroupId:
+          anyOf:
+          - type: integer
+            minimum: 1
+          - type: 'null'
+        description:
+          type: string
+        blocked:
+          type: boolean
+        userIds:
+          type: array
+          items:
+            type: integer
+            minimum: 1
+          uniqueItems: true
+        cameraIds:
+          type: array
+          items:
+            type: integer
+            minimum: 1
+          uniqueItems: true
+        id:
+          type: integer
+          minimum: 1
+      required:
+      - name
+    GroupChanges:
+      type: object
+      minProperties: 1
+      properties:
+        name:
+          type: string
+          minLength: 1
+        parentGroupId:
+          anyOf:
+          - type: integer
+            minimum: 1
+          - type: 'null'
+        description:
+          type: string
+        blocked:
+          type: boolean
+        userIds:
+          type: array
+          items:
+            type: integer
+            minimum: 1
+          uniqueItems: true
+        cameraIds:
+          type: array
+          items:
+            type: integer
+            minimum: 1
+          uniqueItems: true
+    NewServer:
+      type: object
+      properties:
+        name:
+          type: string
+        baseUrl:
+          type: string
+          format: uri
+        blocked:
+          type: boolean
+        managementToken:
+          type: string
+          format: password
+          writeOnly: true
+      required:
+      - name
+      - baseUrl
+    ServerChanges:
+      type: object
+      minProperties: 1
+      properties:
+        name:
+          type: string
+        baseUrl:
+          type: string
+          format: uri
+        blocked:
+          type: boolean
+        managementToken:
+          type: string
+          format: password
+          writeOnly: true
+    GroupUsers:
+      type: object
+      properties:
+        group:
+          $ref: '#/components/schemas/Group'
+        userIds:
+          type: array
+          items:
+            type: integer
+            minimum: 1
+          uniqueItems: true
+        users:
+          type: array
+          items:
+            $ref: '#/components/schemas/User'
+    GroupCameras:
+      type: object
+      properties:
+        group:
+          $ref: '#/components/schemas/Group'
+        cameraIds:
+          type: array
+          items:
+            type: integer
+            minimum: 1
+          uniqueItems: true
+        cameras:
+          type: array
+          items:
+            $ref: '#/components/schemas/Camera'
+    ServerMetricsResult:
+      type: object
+      properties:
+        ok:
+          type: boolean
+        message:
+          type: string
+        metrics:
+          anyOf:
+          - type: object
+          - type: 'null'
+        serverId:
+          type: integer
+          minimum: 1
+      required:
+      - ok
+    AuditEvent:
+      type: object
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        action:
+          type: string
+        details:
+          type: string
+        actorUserId:
+          anyOf:
+          - type: integer
+            minimum: 1
+          - type: 'null'
+        actorLogin:
+          anyOf:
+          - type: string
+          - type: 'null'
+        createdAt:
+          type: string
+  responses:
+    HTTP400:
+      description: Неверный формат запроса или параметра
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/PortalError'
+    HTTP401:
+      description: Нужна авторизация или отклонены учётные данные
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/PortalError'
+    HTTP403:
+      description: Доступ запрещён или функция отключена
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/PortalError'
+    HTTP404:
+      description: Объект не найден или недоступен пользователю
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/PortalError'
+    HTTP409:
+      description: Запрос несовместим с текущим состоянием
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/PortalError'
+    HTTP422:
+      description: Проверьте значения полей и ограничения операции
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/PortalError'

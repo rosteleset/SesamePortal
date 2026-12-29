@@ -1,4 +1,4 @@
-name: Publish SesameDVR and SesamePortal manual
+name: Publish SesameDVR and SesamePortal documentation
 
 on:
   push:
@@ -6,6 +6,11 @@ on:
     paths:
       - docs/user-manual/index.html
       - docs/user-manual/index.en.html
+      - docs/sesame-dvr-api.*.md
+      - docs/SESAME-PORTAL-API.*.md
+      - docs/openapi/*.yaml
+      - public/assets/brand-mark.svg
+      - .github/docs-site/**
       - .github/workflows/publish-user-manual.yml
   workflow_dispatch:
 
@@ -26,29 +31,18 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Package the Russian and English HTML manuals
-        shell: bash
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Build the bilingual guides, API references and Swagger UI
+        working-directory: .github/docs-site
         run: |
           set -euo pipefail
-          site="$RUNNER_TEMP/manual-site"
-          mkdir -p "$site/user-manual/en"
-          for manual in docs/user-manual/index.html docs/user-manual/index.en.html; do
-            test -f "$manual"
-            test -s "$manual"
-            test ! -L "$manual"
-          done
-          install -m 0644 docs/user-manual/index.html "$site/user-manual/index.html"
-          install -m 0644 docs/user-manual/index.en.html "$site/user-manual/en/index.html"
-          cat > "$site/index.html" <<'HTML'
-          <!doctype html>
-          <html lang="ru">
-          <meta charset="utf-8">
-          <title>Руководство SesameDVR и SesamePortal</title>
-          <script>location.replace("./user-manual/" + location.search + location.hash)</script>
-          <noscript><meta http-equiv="refresh" content="0;url=./user-manual/"></noscript>
-          <a href="./user-manual/">Открыть руководство</a>
-          </html>
-          HTML
+          npm ci --ignore-scripts --no-audit --no-fund
+          node build.mjs "$RUNNER_TEMP/manual-site"
+          node check.mjs "$RUNNER_TEMP/manual-site"
 
       - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4.0.0
         with:

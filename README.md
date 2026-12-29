@@ -8,6 +8,8 @@ and provides camera list, map and saved video wall pages backed by a SesameDVR a
 
 Read the [SesameDVR and SesamePortal User and Administrator Guide](https://rosteleset.github.io/SesamePortal/user-manual/en/) online or download the [English HTML file](docs/user-manual/index.en.html) for offline use. The guide includes illustrated setup instructions, a list of compatible cameras and video recorders, and the feature history.
 
+[SesameDVR API](docs/sesame-dvr-api.en.md) · [SesamePortal API](docs/SESAME-PORTAL-API.en.md) · [Documentation and Swagger UI](https://rosteleset.github.io/SesamePortal/en/)
+
 Use **RU / EN** next to **Contents** to switch languages in the same section.
 To switch offline, save [index.html](docs/user-manual/index.html) and [index.en.html](docs/user-manual/index.en.html) in the same folder and keep both filenames.
 
@@ -316,7 +318,7 @@ Additional SesameDVR documentation:
 
 - [SesameDVR feature and product description](docs/SESAME-DVR-PRODUCT-DESCRIPTION.en.md)
 - [SesameDVR user guide](docs/sesame-dvr-user-guide.en.md)
-- [SesameDVR HTTP API reference (RU)](docs/sesame-dvr-api.ru.md)
+- [SesameDVR HTTP API reference](docs/sesame-dvr-api.en.md)
 - [SesameDVR storage configuration (RU)](docs/dvr-storage-configuration.ru.md)
 - [SesameDVR Prometheus / OpenMetrics endpoint (RU)](docs/prometheus-metrics-endpoint.ru.md)
 - [SesameDVR DVR-side failover runbook (RU)](docs/dvr-cluster-failover-runbook.ru.md)

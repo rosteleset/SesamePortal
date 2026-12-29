@@ -81,7 +81,7 @@ AAC output supports 8, 16, 24 and 48 kHz.
 
 Dahua cameras and recorders with Auto Register connect to the DVR by Device ID.
 The NetSDK gateway on Linux x86-64 requires the `vendor-agent` feature and
-supports the main stream of a camera or a [selected recorder channel](sesame-dvr-api.ru.md#dahua-auto-register).
+supports the main stream of a camera or a [selected recorder channel](sesame-dvr-api.en.md#dahua-auto-register).
 
 See the [list of compatible cameras and video recorders](https://rosteleset.github.io/SesamePortal/user-manual/en/#cameras).
 

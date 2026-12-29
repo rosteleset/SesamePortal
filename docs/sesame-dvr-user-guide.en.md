@@ -596,7 +596,7 @@ For Dahua cameras and recorders with Auto Register, configure the NetSDK gateway
 with the `vendor-agent` option. Enter the Device ID and credentials, then set the registration
 host and port on the camera or recorder. Once connected, create a stream.
 Channel 1 is the default. For multichannel recorders, select the
-[channel number](sesame-dvr-api.ru.md#dahua-auto-register) and create a
+[channel number](sesame-dvr-api.en.md#dahua-auto-register) and create a
 separate stream for each input you need. The device uses its original firmware.
 
 ### Connecting SesameAgent
@@ -614,7 +614,7 @@ feature.
 
 The site administrator must enable remote management separately. After a
 reconnection, authorize the new management session. See the [SesameAgent v2
-API example](sesame-dvr-api.ru.md#sesameagent-v2) in Russian.
+API example](sesame-dvr-api.en.md#sesameagent-v2).
 
 ## Clients
 
@@ -1235,7 +1235,7 @@ After freeing space, play a recent recording to confirm recovery.
 
 ## HTTP Endpoints for Integrations
 
-The [HTTP API guide](sesame-dvr-api.ru.md) (Russian) covers integration
+The [HTTP API guide](sesame-dvr-api.en.md) covers integration
 requests, authentication, parameters and errors.
 
 Primary playback endpoints:
@@ -1299,12 +1299,12 @@ state, and `events=false` disables the list page for lightweight timeline-only
 requests.
 
 Use segment URLs exactly as supplied in HLS playlists, including query
-parameters. See [segment authorization](sesame-dvr-api.ru.md#доступ-к-сегментам-hls).
+parameters. See [segment authorization](sesame-dvr-api.en.md#hls-segment-access).
 
 For administration, use the DVR management token and start with the
-[stream list](sesame-dvr-api.ru.md#первый-запрос). The reference also covers
-[templates](sesame-dvr-api.ru.md#шаблоны), [ONVIF and PTZ](sesame-dvr-api.ru.md#onvif-и-ptz),
-[storage](sesame-dvr-api.ru.md#хранилище) and [monitoring](sesame-dvr-api.ru.md#мониторинг).
+[stream list](sesame-dvr-api.en.md#first-request). The reference also covers
+[templates](sesame-dvr-api.en.md#templates), [ONVIF and PTZ](sesame-dvr-api.en.md#onvif-and-ptz),
+[storage](sesame-dvr-api.en.md#storage) and [monitoring](sesame-dvr-api.en.md#monitoring).
 
 The Flussonic-compatible `/streamer/api/v3/streams` layer uses the same
 management token. Accepted authorization headers are
