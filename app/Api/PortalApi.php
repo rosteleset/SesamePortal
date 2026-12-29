@@ -39,8 +39,8 @@ trait PortalApi
                 default => self::apiError(404, 'not_found', 'Unknown API endpoint'),
             };
         } catch (\Throwable $error) {
-            error_log('SesamePortal API internal_error method=' . self::apiMethod() . ' path=' . Util::path() . ' ip=' . Util::clientIp() . ' message=' . $error->getMessage());
-            self::apiError(500, 'internal_error', $error->getMessage());
+            error_log('SesamePortal API internal_error method=' . self::apiMethod() . ' path=' . Util::path() . ' ip=' . Audit::clientIp() . ' message=' . $error->getMessage());
+            self::apiError(500, 'internal_error', 'Internal server error');
         }
     }
 
@@ -58,12 +58,16 @@ trait PortalApi
         return strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
     }
 
-    private static function apiInput(): array
+    private static function apiInput(bool $preserveNestedObjects = false): array
     {
         $raw = file_get_contents('php://input') ?: '';
         $contentType = strtolower((string)($_SERVER['CONTENT_TYPE'] ?? ''));
         if ($raw !== '' && (str_contains($contentType, 'application/json') || str_starts_with(trim($raw), '{'))) {
-            $decoded = json_decode($raw, true);
+            // Associative decoding would turn an empty object into an empty list.
+            $decoded = json_decode($raw, !$preserveNestedObjects);
+            if ($decoded instanceof \stdClass) {
+                $decoded = (array)$decoded;
+            }
             if (!is_array($decoded) || array_is_list($decoded)) {
                 self::apiError(400, 'invalid_json', 'JSON request body must be an object');
                 exit;

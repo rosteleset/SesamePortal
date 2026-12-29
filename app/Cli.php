@@ -188,7 +188,12 @@ final class Cli
                 }
             }
             if (DB::driver() === 'pgsql') {
-                $pdo->query("SELECT setval(pg_get_serial_sequence('video_walls', 'id'), COALESCE(MAX(id), 1), COUNT(*) > 0) FROM video_walls");
+                // Explicit IDs do not advance PostgreSQL identities. RESTART rolls
+                // back with the imported rows if any part of the restore fails.
+                foreach (['users', 'portal_groups', 'dvr_servers', 'cameras', 'video_walls', 'audit_logs'] as $table) {
+                    $nextId = $pdo->query("SELECT COALESCE(MAX(id), 0) + 1 FROM {$table}")->fetchColumn();
+                    $pdo->exec("ALTER TABLE {$table} ALTER COLUMN id RESTART WITH {$nextId}");
+                }
             }
             DB::setForeignKeys(true);
             $pdo->commit();

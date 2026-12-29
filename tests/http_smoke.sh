@@ -1463,6 +1463,61 @@ printf "%s" "$api_group_users" | grep -q '"login": "admin"'
 api_group_cameras="$(curl -fsS -b "$COOKIE_JAR" "http://127.0.0.1:$PORT/api/portal/v1/groups/$api_group_id/cameras")"
 printf "%s" "$api_group_cameras" | grep -q '"cameraIds"'
 printf "%s" "$api_group_cameras" | grep -q '"Smoke Cam"'
+assert_member_ids() {
+  php -r '
+    $members = json_decode(stream_get_contents(STDIN), true, 512, JSON_THROW_ON_ERROR);
+    exit(($members[$argv[1]] ?? null) === json_decode($argv[2], true) ? 0 : 1);
+  ' "$1" "$2"
+}
+reject_group_members() {
+  local status
+  status="$(curl -sS -b "$COOKIE_JAR" -X "$1" -H 'Content-Type: application/json' \
+    -d "$2" -o "$STATE_DIR/group_error.json" -w '%{http_code}' "$members_url")"
+  if [[ "$status" != "${3:-422}" ]] || ! grep -Fq "\"code\": \"${4:-validation_failed}\"" "$STATE_DIR/group_error.json"; then
+    echo "Unexpected response to $1 $members_url with body '$2': HTTP $status" >&2
+    exit 1
+  fi
+}
+for resource in users cameras; do
+  members_url="http://127.0.0.1:$PORT/api/portal/v1/groups/$api_group_id/$resource"
+  ids_key="${resource%s}Ids"
+  for method in PUT PATCH; do
+    reject_group_members "$method" ''
+    reject_group_members "$method" '{"typo":[2]}'
+    reject_group_members "$method" '{}' 400 invalid_json
+    reject_group_members "$method" "{\"$ids_key\":[],\"ids\":[2]}"
+    for value in null '""' '{}' '{"0":2}' '[0]' '[true]' '[1.5]' '[2,"bad"]' '[1,99999]'; do
+      reject_group_members "$method" "{\"$ids_key\":$value}"
+    done
+    curl -fsS -b "$COOKIE_JAR" "$members_url" | assert_member_ids "$ids_key" '[1]'
+  done
+  # Only an explicit empty list clears membership. Both alternative keys still work.
+  reject_group_members POST '{"ids":[]}'
+  reject_group_members DELETE '{"ids":[]}'
+  curl -fsS -b "$COOKIE_JAR" -X PATCH -H 'Content-Type: application/json' \
+    -d '{"ids":[]}' "$members_url" | assert_member_ids "$ids_key" '[]'
+  curl -fsS -b "$COOKIE_JAR" -X PUT -H 'Content-Type: application/json' \
+    -d "{\"${resource%s}_ids\":[1]}" "$members_url" | assert_member_ids "$ids_key" '[1]'
+done
+# A failed audit write must roll back even an explicitly requested clear.
+members_url="http://127.0.0.1:$PORT/api/portal/v1/groups/$api_group_id/cameras"
+php <<'PHP'
+<?php
+require getenv('ROOT') . '/app/Portal.php';
+\SesamePortal\DB::pdo()->exec("CREATE TRIGGER fail_member_audit BEFORE INSERT ON audit_logs
+    WHEN NEW.action = 'group.members.replace' BEGIN SELECT RAISE(ABORT, 'test failure'); END");
+PHP
+reject_group_members PATCH '{"cameraIds":[]}' 500 internal_error
+grep -Fq '"message": "Internal server error"' "$STATE_DIR/group_error.json"
+php -r 'require getenv("ROOT") . "/app/Portal.php"; \SesamePortal\DB::pdo()->exec("DROP TRIGGER fail_member_audit");'
+curl -fsS -b "$COOKIE_JAR" "$members_url" | assert_member_ids cameraIds '[1]'
+members_url="http://127.0.0.1:$PORT/api/portal/v1/groups/$api_group_id"
+reject_group_members PATCH '{"userIds":[],"cameraIds":null}'
+curl -fsS -b "$COOKIE_JAR" -X PATCH -H 'Content-Type: application/json' \
+  -d '{"description":"keep memberships"}' "$members_url" | php -r '
+    $group = json_decode(stream_get_contents(STDIN), true, 512, JSON_THROW_ON_ERROR)["group"];
+    exit($group["userIds"] === [1] && $group["cameraIds"] === [1] ? 0 : 1);
+  '
 api_group_users_empty="$(
   curl -fsS -b "$COOKIE_JAR" -X PUT -H 'Content-Type: application/json' \
     -d '{"userIds":[]}' \

@@ -364,6 +364,10 @@ These operations apply to two paths. Use `userIds` for `/groups/{id}/users` and 
 | `DELETE` | Remove only the specified associations. |
 | `PUT`, `PATCH` | **Replace the entire list.** An empty array removes all associations of that type. |
 
+Before replacing a list, fetch it with `GET`. Send the complete new list in one field, for example `{"cameraIds":[12,133]}`. To remove all cameras from the group, explicitly send `{"cameraIds":[]}`. The group keeps its users.
+
+If the body is missing, the field name is incorrect or the list contains an invalid ID, Portal returns `422 validation_failed` and keeps the previous assignments. An empty object `{}` returns `400 invalid_json`. When editing the group itself with `PATCH /groups/{id}`, omit both lists to keep the current assignments.
+
 Add a camera while keeping the other assignments.
 
 ```bash

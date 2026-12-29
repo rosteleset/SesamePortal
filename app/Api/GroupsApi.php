@@ -19,7 +19,7 @@ trait GroupsApi
                 return;
             }
             if ($method === 'POST') {
-                self::apiSaveGroup(0, self::apiInput());
+                self::apiSaveGroup(0, self::apiInput(preserveNestedObjects: true));
                 return;
             }
         }
@@ -34,7 +34,7 @@ trait GroupsApi
                 return;
             }
             if ($method === 'PATCH' || $method === 'PUT') {
-                self::apiSaveGroup($id, self::apiInput());
+                self::apiSaveGroup($id, self::apiInput(preserveNestedObjects: true));
                 return;
             }
             if ($method === 'DELETE') {
@@ -76,13 +76,37 @@ trait GroupsApi
         }
 
         if ($method === 'POST') {
-            $input = self::apiInput();
+            $input = self::apiInput(preserveNestedObjects: true);
             $input['parentGroupId'] = $groupId;
             self::apiSaveGroup(0, $input);
             return;
         }
 
         self::apiError(405, 'method_not_allowed', 'Method is not allowed');
+    }
+
+    // Omission leaves a group field unchanged. Only a literal [] clears it.
+    private static function apiGroupReplacementIds(array $input, string $field, string ...$aliases): ?array
+    {
+        $provided = array_intersect_key($input, array_flip([$field, ...$aliases]));
+        if ($provided === []) {
+            return null;
+        }
+        $values = reset($provided);
+        if (count($provided) !== 1 || !is_array($values) || !array_is_list($values)) {
+            self::apiError(422, 'validation_failed', "Provide a single {$field} array", ['field' => $field]);
+        }
+        $ids = [];
+        foreach ($values as $value) {
+            if (is_string($value) && ctype_digit($value)) {
+                $value = filter_var($value, FILTER_VALIDATE_INT);
+            }
+            if (!is_int($value) || $value < 1) {
+                self::apiError(422, 'validation_failed', "{$field} must contain positive integer IDs", ['field' => $field]);
+            }
+            $ids[$value] = true;
+        }
+        return array_keys($ids);
     }
 
     private static function apiGroupMembers(int $groupId, string $resource): void
@@ -106,10 +130,13 @@ trait GroupsApi
         }
 
         if (in_array($method, ['POST', 'PATCH', 'PUT', 'DELETE'], true)) {
-            $input = self::apiInput();
-            $ids = self::apiIntArray($input[$inputKey] ?? $input[$inputSnakeKey] ?? $input['ids'] ?? []);
-            if ($method !== 'PUT' && $method !== 'PATCH' && $ids === []) {
-                self::apiError(422, 'validation_failed', $inputKey . ' is required');
+            $replace = $method === 'PUT' || $method === 'PATCH';
+            $input = self::apiInput(preserveNestedObjects: $replace);
+            $ids = $replace
+                ? self::apiGroupReplacementIds($input, $inputKey, $inputSnakeKey, 'ids')
+                : self::apiIntArray($input[$inputKey] ?? $input[$inputSnakeKey] ?? $input['ids'] ?? []);
+            if ($ids === null || (!$replace && $ids === [])) {
+                self::apiError(422, 'validation_failed', $inputKey . ' is required', ['field' => $inputKey]);
                 return;
             }
             if ($method !== 'DELETE') {
@@ -123,8 +150,18 @@ trait GroupsApi
                 self::removeLinks($linkTable, 'group_id', $groupId, $targetKey, $ids);
                 Audit::log('group.members.remove', 'group_id=' . $groupId . ' resource=' . $resource . ' count=' . count($ids));
             } else {
-                self::replaceLinks($linkTable, 'group_id', $groupId, $targetKey, $ids);
-                Audit::log('group.members.replace', 'group_id=' . $groupId . ' resource=' . $resource . ' count=' . count($ids));
+                $pdo = DB::pdo();
+                $pdo->beginTransaction();
+                try {
+                    self::replaceLinks($linkTable, 'group_id', $groupId, $targetKey, $ids);
+                    Audit::log('group.members.replace', 'group_id=' . $groupId . ' resource=' . $resource . ' count=' . count($ids));
+                    $pdo->commit();
+                } catch (\Throwable $error) {
+                    if ($pdo->inTransaction()) {
+                        $pdo->rollBack();
+                    }
+                    throw $error;
+                }
             }
 
             self::apiJson(self::apiGroupMembersPayload(self::rowById('portal_groups', $groupId), $resource));
@@ -189,14 +226,12 @@ trait GroupsApi
             self::apiError(422, 'validation_failed', $parentError);
             return;
         }
-        $userIdsProvided = array_key_exists('userIds', $input) || array_key_exists('user_ids', $input);
-        $cameraIdsProvided = array_key_exists('cameraIds', $input) || array_key_exists('camera_ids', $input);
-        $userIds = $userIdsProvided ? self::apiIntArray($input['userIds'] ?? $input['user_ids'] ?? []) : [];
-        $cameraIds = $cameraIdsProvided ? self::apiIntArray($input['cameraIds'] ?? $input['camera_ids'] ?? []) : [];
-        if ($userIdsProvided) {
+        $userIds = self::apiGroupReplacementIds($input, 'userIds', 'user_ids');
+        $cameraIds = self::apiGroupReplacementIds($input, 'cameraIds', 'camera_ids');
+        if ($userIds !== null) {
             self::apiValidateExistingIds('userIds', 'users', $userIds);
         }
-        if ($cameraIdsProvided) {
+        if ($cameraIds !== null) {
             self::apiValidateExistingIds('cameraIds', 'cameras', $cameraIds);
         }
         $pdo = DB::pdo();
@@ -215,12 +250,13 @@ trait GroupsApi
                     ->execute([$parentId, $name, $description, $blocked, Util::now()]);
                 $id = DB::lastInsertId('portal_groups');
             }
-            if ($userIdsProvided) {
+            if ($userIds !== null) {
                 self::replaceLinks('user_groups', 'group_id', $id, 'user_id', $userIds);
             }
-            if ($cameraIdsProvided) {
+            if ($cameraIds !== null) {
                 self::replaceLinks('camera_groups', 'group_id', $id, 'camera_id', $cameraIds);
             }
+            Audit::log('group.save', $name);
             $pdo->commit();
         } catch (\Throwable $error) {
             if ($pdo->inTransaction()) {
@@ -228,7 +264,6 @@ trait GroupsApi
             }
             throw $error;
         }
-        Audit::log('group.save', $name);
         self::apiJson(['group' => self::apiGroupRow(self::rowById('portal_groups', $id), true)], $current ? 200 : 201);
     }
 

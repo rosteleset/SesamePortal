@@ -2047,7 +2047,7 @@ paths:
       - PortalHeader: []
       - ApiHeader: []
       - BrowserSession: []
-      description: Заменяет весь список. Пустой массив удаляет все связи этого типа.
+      description: Заменяет весь список. Только явный пустой массив снимает все связи этого типа. При отсутствии списка или ошибке в нём состав группы сохраняется.
       parameters:
       - in: path
         name: id
@@ -2062,17 +2062,7 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                userIds:
-                  type: array
-                  items:
-                    type: integer
-                    minimum: 1
-                  minItems: 0
-                  uniqueItems: true
-              required:
-              - userIds
+              $ref: '#/components/schemas/GroupUsersReplacement'
             example:
               userIds:
               - 4
@@ -2093,6 +2083,8 @@ paths:
           $ref: '#/components/responses/HTTP400'
         '422':
           $ref: '#/components/responses/HTTP422'
+        '500':
+          $ref: '#/components/responses/HTTP500'
     patch:
       tags:
       - Группы и состав
@@ -2103,7 +2095,7 @@ paths:
       - PortalHeader: []
       - ApiHeader: []
       - BrowserSession: []
-      description: Заменяет весь список. Пустой массив удаляет все связи этого типа.
+      description: Заменяет весь список. Только явный пустой массив снимает все связи этого типа. При отсутствии списка или ошибке в нём состав группы сохраняется.
       parameters:
       - in: path
         name: id
@@ -2118,17 +2110,7 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                userIds:
-                  type: array
-                  items:
-                    type: integer
-                    minimum: 1
-                  minItems: 0
-                  uniqueItems: true
-              required:
-              - userIds
+              $ref: '#/components/schemas/GroupUsersReplacement'
             example:
               userIds:
               - 4
@@ -2149,6 +2131,8 @@ paths:
           $ref: '#/components/responses/HTTP400'
         '422':
           $ref: '#/components/responses/HTTP422'
+        '500':
+          $ref: '#/components/responses/HTTP500'
     post:
       tags:
       - Группы и состав
@@ -2174,17 +2158,7 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                userIds:
-                  type: array
-                  items:
-                    type: integer
-                    minimum: 1
-                  minItems: 1
-                  uniqueItems: true
-              required:
-              - userIds
+              $ref: '#/components/schemas/GroupUsersSelection'
             example:
               userIds:
               - 4
@@ -2230,17 +2204,7 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                userIds:
-                  type: array
-                  items:
-                    type: integer
-                    minimum: 1
-                  minItems: 1
-                  uniqueItems: true
-              required:
-              - userIds
+              $ref: '#/components/schemas/GroupUsersSelection'
             example:
               userIds:
               - 4
@@ -2304,7 +2268,7 @@ paths:
       - PortalHeader: []
       - ApiHeader: []
       - BrowserSession: []
-      description: Заменяет весь список. Пустой массив удаляет все связи этого типа.
+      description: Заменяет весь список. Только явный пустой массив снимает все связи этого типа. При отсутствии списка или ошибке в нём состав группы сохраняется.
       parameters:
       - in: path
         name: id
@@ -2319,17 +2283,7 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                cameraIds:
-                  type: array
-                  items:
-                    type: integer
-                    minimum: 1
-                  minItems: 0
-                  uniqueItems: true
-              required:
-              - cameraIds
+              $ref: '#/components/schemas/GroupCamerasReplacement'
             example:
               cameraIds:
               - 133
@@ -2350,6 +2304,8 @@ paths:
           $ref: '#/components/responses/HTTP400'
         '422':
           $ref: '#/components/responses/HTTP422'
+        '500':
+          $ref: '#/components/responses/HTTP500'
     patch:
       tags:
       - Группы и состав
@@ -2360,7 +2316,7 @@ paths:
       - PortalHeader: []
       - ApiHeader: []
       - BrowserSession: []
-      description: Заменяет весь список. Пустой массив удаляет все связи этого типа.
+      description: Заменяет весь список. Только явный пустой массив снимает все связи этого типа. При отсутствии списка или ошибке в нём состав группы сохраняется.
       parameters:
       - in: path
         name: id
@@ -2375,17 +2331,7 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                cameraIds:
-                  type: array
-                  items:
-                    type: integer
-                    minimum: 1
-                  minItems: 0
-                  uniqueItems: true
-              required:
-              - cameraIds
+              $ref: '#/components/schemas/GroupCamerasReplacement'
             example:
               cameraIds:
               - 133
@@ -2406,6 +2352,8 @@ paths:
           $ref: '#/components/responses/HTTP400'
         '422':
           $ref: '#/components/responses/HTTP422'
+        '500':
+          $ref: '#/components/responses/HTTP500'
     post:
       tags:
       - Группы и состав
@@ -2431,17 +2379,7 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                cameraIds:
-                  type: array
-                  items:
-                    type: integer
-                    minimum: 1
-                  minItems: 1
-                  uniqueItems: true
-              required:
-              - cameraIds
+              $ref: '#/components/schemas/GroupCamerasSelection'
             example:
               cameraIds:
               - 133
@@ -2487,17 +2425,7 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                cameraIds:
-                  type: array
-                  items:
-                    type: integer
-                    minimum: 1
-                  minItems: 1
-                  uniqueItems: true
-              required:
-              - cameraIds
+              $ref: '#/components/schemas/GroupCamerasSelection'
             example:
               cameraIds:
               - 133
@@ -3578,6 +3506,102 @@ components:
           type: string
           format: password
           writeOnly: true
+    GroupUsersReplacement:
+      oneOf:
+      - type: object
+        required: [userIds]
+        additionalProperties: false
+        properties:
+          userIds:
+            type: array
+            items:
+              type: integer
+              minimum: 1
+            minItems: 0
+            uniqueItems: true
+      - type: object
+        required: [ids]
+        additionalProperties: false
+        properties:
+          ids:
+            type: array
+            items:
+              type: integer
+              minimum: 1
+            minItems: 0
+            uniqueItems: true
+    GroupUsersSelection:
+      oneOf:
+      - type: object
+        required: [userIds]
+        additionalProperties: false
+        properties:
+          userIds:
+            type: array
+            items:
+              type: integer
+              minimum: 1
+            minItems: 1
+            uniqueItems: true
+      - type: object
+        required: [ids]
+        additionalProperties: false
+        properties:
+          ids:
+            type: array
+            items:
+              type: integer
+              minimum: 1
+            minItems: 1
+            uniqueItems: true
+    GroupCamerasReplacement:
+      oneOf:
+      - type: object
+        required: [cameraIds]
+        additionalProperties: false
+        properties:
+          cameraIds:
+            type: array
+            items:
+              type: integer
+              minimum: 1
+            minItems: 0
+            uniqueItems: true
+      - type: object
+        required: [ids]
+        additionalProperties: false
+        properties:
+          ids:
+            type: array
+            items:
+              type: integer
+              minimum: 1
+            minItems: 0
+            uniqueItems: true
+    GroupCamerasSelection:
+      oneOf:
+      - type: object
+        required: [cameraIds]
+        additionalProperties: false
+        properties:
+          cameraIds:
+            type: array
+            items:
+              type: integer
+              minimum: 1
+            minItems: 1
+            uniqueItems: true
+      - type: object
+        required: [ids]
+        additionalProperties: false
+        properties:
+          ids:
+            type: array
+            items:
+              type: integer
+              minimum: 1
+            minItems: 1
+            uniqueItems: true
     GroupUsers:
       type: object
       properties:
@@ -3679,6 +3703,12 @@ components:
             $ref: '#/components/schemas/PortalError'
     HTTP422:
       description: Проверьте значения полей и ограничения операции
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/PortalError'
+    HTTP500:
+      description: Внутренняя ошибка. Перед повтором проверьте состав группы через GET.
       content:
         application/json:
           schema:
