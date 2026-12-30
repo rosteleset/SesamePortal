@@ -47,24 +47,6 @@ dialog .photo.full img{max-width:none;cursor:zoom-out}dialog form{display:flex;f
 .find{margin:.8rem 0 0}.find input{display:block;width:100%;font:inherit;font-size:1rem;padding:.5rem .65rem;background:var(--paper);color:var(--ink);border:1px solid #809f99;border-radius:.35rem}.find output{display:block;color:var(--muted);font-size:.86rem;margin-top:.4rem}.find output:empty{display:none}
 nav li,td,th{overflow-wrap:anywhere}nav [hidden]{display:none}
 @media(max-width:600px){main table{display:block;overflow-x:auto}main table th,main table td{min-width:7rem}main table th:first-child,main table td:first-child{min-width:6.25rem}pre{white-space:pre-wrap;overflow-wrap:anywhere}pre code{white-space:pre-wrap;overflow-wrap:anywhere}}
-#capacity-tool{container-type:inline-size;background:var(--wash);padding:1.15rem;border-radius:.45rem;margin:1.1rem 0 1.5rem;border:1px solid var(--border);break-inside:avoid}
-.estimate-fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.9rem 1rem;align-items:end}
-.estimate-fields label,#capacity-tool dt{font-size:.87rem;font-weight:550;color:var(--muted);line-height:1.35}
-.estimate-fields input,.estimate-fields button{font:inherit;font-size:1rem;border-radius:.3rem;display:block;width:100%;border:1px solid #809f99;color:var(--ink);background:var(--paper);min-height:2.65rem;padding:.45rem .6rem;margin-top:.35rem}
-.estimate-fields button{color:var(--accent);border-color:var(--accent);cursor:pointer;font-weight:600}
-.estimate-fields button:hover{background:#e1eeeb}
-#estimate-results dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid #b5ceca;margin:1.25rem 0 .25rem;gap:.45rem 1rem;padding-top:1rem}
-#estimate-results dt{grid-row:1}
-#estimate-results dd{grid-row:2;overflow-wrap:anywhere}
-#estimate-results dd{margin:0;font-weight:700;font-size:1.35rem}
-#estimate-results dd:last-child{color:var(--accent)}
-#estimate-network,#estimate-error{margin-bottom:0;font-size:.95rem}
-#estimate-error{color:#96331e}
-.estimate-fields input[aria-invalid=true]{border:2px solid #96331e}
-@container(max-width:40rem){.estimate-fields{grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem}.estimate-fields label{overflow-wrap:anywhere}.estimate-fields button{font-size:.91rem}}
-@container(max-width:33rem){#estimate-results dl{grid-template-columns:minmax(0,1fr) minmax(0,40%);align-items:center;gap:.45rem .6rem}#estimate-results dt,#estimate-results dd{grid-row:auto}#estimate-results dd{text-align:right;font-size:1.04rem}}
-@container(max-width:17rem){.estimate-fields{grid-template-columns:auto}#estimate-results dl{display:block}#estimate-results dd{text-align:left;margin-bottom:.6rem}}
-@media print{.estimate-fields button{display:none}}
 </style>
 <style>
 nav{--switch-y:1.75rem;display:grid;grid-template-columns:minmax(0,1fr);padding-block:0 .6rem}
@@ -130,6 +112,135 @@ document.addEventListener('DOMContentLoaded', () => {
   updateLink();
 });
 </script>
+<style>
+#sizing .hardware-table table{display:table;table-layout:fixed;width:100%}
+#sizing .hardware-table th,#sizing .hardware-table td{min-width:0;vertical-align:middle}
+#sizing .hardware-table th:first-child{width:42%}
+#sizing .hardware-table :is(td,th):not(:first-child){text-align:center!important}
+#capacity-tool{container-type:inline-size;border-radius:.65rem;background:var(--wash);padding:clamp(.8rem,2vw,1.35rem);border:1px solid var(--border);margin:1rem 0 1.5rem;font-variant-numeric:tabular-nums}
+.estimate-examples{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin-bottom:1rem;color:var(--muted);font-size:.92rem}
+.estimate-examples strong{margin-right:auto}
+.estimate-examples button,.estimate-fields input{font:inherit;background:var(--paper);border:1px solid #809f99;border-radius:.35rem;min-height:2.75rem;color:var(--ink);padding:.45rem .7rem}
+.estimate-examples button{font-weight:650;cursor:pointer;color:var(--accent);border-color:var(--accent)}
+.estimate-examples button:hover{background:#e1eeeb}
+.estimate-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.8rem 1rem;align-items:end}
+.estimate-fields label{color:var(--muted);line-height:1.35;font-size:.88rem;font-weight:550;overflow-wrap:anywhere}
+.estimate-fields input{display:block;width:100%;margin-top:.3rem;font-weight:600;font-size:1rem}
+.estimate-fields input[aria-invalid=true]{border:2px solid #96331e}
+#estimate-error{color:#96331e;margin:1rem 0 0}
+#estimate-results:not([hidden]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.9rem;margin-top:1.25rem}
+.estimate-block{border:1px solid var(--border);padding:.95rem;background:var(--paper);border-radius:.5rem;break-inside:avoid}
+.estimate-block h4{margin:0 0 .6rem;color:var(--accent);font-size:1.08rem;line-height:1.3}
+.estimate-block dl{margin:0}
+.estimate-block dl>div{display:flex;align-items:baseline;justify-content:space-between;gap:.25rem .7rem;border-top:1px solid #dfe9e6;padding:.46rem 0;line-height:1.36;flex-wrap:wrap}
+.estimate-block dl>div:last-child{padding-bottom:0}
+.estimate-block dt{color:var(--muted);font-size:.9rem}
+.estimate-block dd{margin:0 0 0 auto;font-weight:680;overflow-wrap:anywhere}
+#estimate-video,#estimate-drives,#estimate-free{color:var(--accent)}
+.estimate-note{grid-column:1/-1;color:var(--muted);font-size:.9rem;margin:0}
+@container(max-width:46rem){#estimate-results:not([hidden]){grid-template-columns:minmax(0,1fr)}}
+@container(max-width:36rem){.estimate-fields{grid-template-columns:repeat(2,minmax(0,1fr));gap:.7rem}.estimate-fields label:last-child{grid-column:1/-1}.estimate-examples strong{width:100%}.estimate-examples button{flex:1;padding:.35rem}.estimate-block{padding:.75rem}.estimate-block dt{max-width:60%}}
+@container(max-width:18rem){.estimate-fields label{font-size:.81rem}.estimate-block dt{font-size:.82rem;max-width:55%}.estimate-block dd{font-size:.91rem}}
+@media(max-width:600px){#sizing .hardware-table :is(th,td){font-size:.85rem;line-height:1.35;padding:.55rem .25rem}#sizing .hardware-table th:first-child{width:38%}}
+@media print{.estimate-examples{display:none}.estimate-block{break-inside:avoid}}
+</style>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const calculator = document.getElementById('capacity-tool');
+  if (!calculator) return;
+  const labels = calculator.dataset;
+  const locale = document.documentElement.lang === 'ru' ? 'ru-RU' : 'en-US';
+  const formats = [0,1,2,3].map(maximumFractionDigits => new Intl.NumberFormat(locale, {maximumFractionDigits}));
+  const number = (value, digits = 3) => formats[digits].format(value);
+  const unit = (value, suffix, digits = 3) => number(value, digits) + ' ' + suffix;
+  const size = gb => gb >= 1000 ? unit(gb/1000, labels.tb, 2) : unit(gb, labels.gb);
+  const traffic = mbps => mbps >= 1000 ? unit(mbps/1000, labels.gbps) : unit(mbps, labels.mbps);
+  const display = name => document.getElementById('estimate-' + name);
+  const show = (name, value) => { display(name).textContent = value; };
+
+  function update() {
+    const values = {};
+    let reason = '';
+    for (const field of calculator.querySelectorAll('input')) {
+      const raw = field.value.trim().replace(',', '.');
+      const value = Number(raw);
+      const min = Number(field.dataset.min), max = Number(field.dataset.max || Infinity);
+      const precision = Number(field.dataset.precision);
+      const valid = /^\d+(?:\.\d+)?$/.test(raw) && (raw.split('.')[1] || '').length <= precision &&
+        Number.isFinite(value) && value >= min && value <= max;
+      field.setAttribute('aria-invalid', String(!valid));
+      if (!valid && !reason) {
+        const range = Number.isFinite(max) ? number(min) + '–' + number(max) : labels.minimum + ' ' + number(min);
+        reason = field.labels[0].textContent + ' — ' + (precision ? labels.number : labels.integer) +
+          ' (' + range + ').' + (precision ? ' ' + labels.decimals + ' ≤ ' + precision + '.' : '');
+      }
+      values[field.name] = value;
+    }
+    show('error', reason);
+    display('error').hidden = !reason;
+    display('results').hidden = Boolean(reason);
+    if (reason) return;
+
+    const {streams,rate,days,extra,motion,reserve,views,hdd,segment} = values;
+    const input = streams * rate;
+    const output = views * rate;
+    const base = input * 10.8 * days;
+    const events = input * 10.8 * extra * motion / 100;
+    const video = base + events;
+    const required = video / (1 - reserve/100);
+    const disks = required / (1000 * hdd);
+    // Keep an exact drive boundary stable through decimal-to-binary conversion.
+    const count = Math.ceil(disks - 4 * Number.EPSILON * disks);
+    const installed = count * hdd * 1000;
+    const free = 100 * (1 - video/installed);
+    show('base', size(base));
+    show('motion', size(events));
+    show('video', size(video));
+    show('total', size(required));
+    show('network', traffic(input));
+    show('out', traffic(output));
+    show('write', unit(input/8, labels.write));
+    show('drives', number(count) + ' × ' + unit(hdd, labels.tb));
+    show('installed', unit(installed/1000, labels.tb));
+    show('free', (free >= 99.9995 ? '> ' + number(99.999) : number(Math.max(0, free))) + '%');
+
+    // Scale the observed metadata range by estimated segment count.
+    const scale = streams * (days + extra * motion/100) / (1000 * 10) * (4/segment);
+    const lower = 45 * scale, upper = 100 * scale;
+    const small = upper < 0.01;
+    const lowLabel = lower >= 10 ? number(Math.floor(lower)) : number(lower, 2);
+    show('metadata', (small ? '< ' + number(0.01) : lowLabel + '–' + number(upper, upper >= 10 ? 0 : 2)) + ' ' + labels.gb);
+
+    // Independent SSD and full-duplex NIC planning margins.
+    const ssdGB = (upper + 64) / 0.8;
+    const ssd = [128,256,512,1000,2000,4000,8000,16000].find(n => n >= ssdGB) || Math.ceil(ssdGB/1000)*1000;
+    const needGbps = Math.max(input,output) / 1000 / 0.8;
+    const nic = [1,10,25,40,50,100,200,400,800].find(n => n >= needGbps) || Math.ceil(needGbps);
+    show('ssd', size(ssd));
+    show('nic', unit(nic, labels.gbps));
+
+    // Empirical sizing only. Do not extrapolate beyond the largest observed profile.
+    const cameras = Math.min(streams, 1000);
+    const cores = cameras <= 500 ? cameras * 16 / 500 : 16 + (cameras - 500) * 8 / 500;
+    const ramGB = cameras * 32 / 500; // Same slope on both sides of 500.
+    show('cpu', number(2 * Math.ceil(cores / 2)));
+    show('ram', unit(4 * Math.ceil(ramGB / 4), labels.gb));
+    for (const note of calculator.querySelectorAll('.estimate-limit, #estimate-reference')) {
+      note.hidden = streams <= 1000;
+    }
+  }
+  calculator.addEventListener('submit', event => event.preventDefault());
+  calculator.addEventListener('input', update);
+  calculator.addEventListener('reset', () => requestAnimationFrame(update));
+  calculator.querySelector('[data-streams]').addEventListener('click', event => {
+    calculator.reset();
+    calculator.elements.streams.value = event.currentTarget.dataset.streams;
+    update();
+  });
+  update();
+  calculator.hidden = false;
+});
+</script>
 </head>
 <body>
 <a class="skip" href="#content">Перейти к тексту</a>
@@ -149,6 +260,7 @@ document.addEventListener('DOMContentLoaded', () => {
 <li><a href="#quick-start" id="toc-quick-start">Быстрый переход к инструкциям</a></li>
 <li><a href="#installation" id="toc-installation">Установка и расчёт ресурсов</a>
 <ul>
+<li><a href="#sizing" id="toc-sizing">Системные требования и подбор оборудования</a></li>
 <li><a href="#dvr-install" id="toc-dvr-install">Установка SesameDVR с нуля</a></li>
 <li><a href="#portal-install" id="toc-portal-install">Установка SesamePortal</a></li>
 <li><a href="#capacity" id="toc-capacity">Расчёт ёмкости архива и нагрузки на сервер</a></li>
@@ -239,14 +351,13 @@ document.addEventListener('DOMContentLoaded', () => {
 <li><a href="#cameras" id="toc-cameras">Совместимые камеры и видеорегистраторы</a></li>
 <li><a href="#protocols" id="toc-protocols">Совместимость входов и выходов</a></li>
 <li><a href="#use-cases" id="toc-use-cases">Типовые схемы применения</a></li>
-<li><a href="#sizing" id="toc-sizing">Параметры для подбора конфигурации</a></li>
 <li><a href="#history" id="toc-history">Хронология SesameDVR</a></li>
 </ul></li>
 <li><a href="#notes" id="toc-notes">Технические примечания</a></li>
 </ul></details>
 </nav></aside>
 <main id="content" tabindex="-1">
-<header class="masthead"><p class="kind">Руководство пользователя и администратора</p><h1>SesameDVR и SesamePortal</h1><p class="edition">Редакция от 29 декабря 2026 года</p></header>
+<header class="masthead"><p class="kind">Руководство пользователя и администратора</p><h1>SesameDVR и SesamePortal</h1><p class="edition">Редакция от 30 декабря 2026 года</p></header>
 <section id="overview" class="level2">
 <h2>Возможности системы</h2>
 <p><strong>SesameDVR</strong> принимает видео от камер, записывает его и даёт доступ к прямому эфиру и архиву через браузер. Сервер может работать самостоятельно. <strong>SesamePortal</strong> объединяет камеры одного или нескольких DVR и позволяет настроить доступ для каждого пользователя. Переносить архив при подключении портала не нужно.</p>
@@ -279,7 +390,7 @@ document.addEventListener('DOMContentLoaded', () => {
 <p><strong>Как найти запись у входа и на парковке.</strong> В деловом центре охране нужно выяснить, когда посетитель вышел из машины и вошёл в здание. Администратор подключает обе камеры к DVR и <a href="#operator-access-2-проверьте-авторизацию-на-dvr">разрешает охране смотреть их архив через Portal</a>. Охранник находит въезд автомобиля по отметке движения в плеере. На видеостене он переводит обе камеры на это время и сравнивает записи. Если нужна копия, он открывает нужную камеру отдельно и <a href="#archive-export">скачивает фрагмент в MP4</a>.</p>
 <p>Если такие запросы поступают спустя месяц, можно хранить непрерывную запись 30 суток, а фрагменты с движением ещё 7 суток. Для этого нужны <a href="#onvif-motion">события ONVIF</a> и поддержка хранения по событиям в лицензии. В <a href="#retention">настройках архива</a> проверьте лимит места для фрагментов и срок хранения отметок движения.</p>
 <div class="overview-links">
-<p><a href="#features">Все функции и протоколы</a> <a href="#quick-start">Перейти к инструкциям</a> <a href="#dvr-install">Установить SesameDVR</a> <a href="#portal-install">Установить SesamePortal</a> <a href="#initial-setup">Настроить первый сервер</a></p>
+<p><a href="#features">Все функции и протоколы</a> <a href="#quick-start">Перейти к инструкциям</a> <a href="#sizing">Подобрать оборудование</a> <a href="#dvr-install">Установить SesameDVR</a> <a href="#portal-install">Установить SesamePortal</a> <a href="#initial-setup">Настроить первый сервер</a></p>
 </div>
 </section>
 <section id="features" class="level2">
@@ -639,11 +750,82 @@ document.addEventListener('DOMContentLoaded', () => {
 <h2>Быстрый переход к инструкциям</h2>
 <p>В оглавлении можно искать по тексту глав. Нажмите на снимок, чтобы увеличить его. Все примеры и снимки интерфейса содержат демонстрационные данные.</p>
 <div class="quick-links">
-<p><a href="#capacity">Рассчитать ёмкость архива</a> <a href="#initial-setup">Первоначальная настройка и диски</a> <a href="#first-camera">Подключить первую камеру</a> <a href="#recording-monitoring">Проверить запись всех камер</a> <a href="#stream-diagnostics">Нет изображения или записи</a> <a href="#archive-actions">Остановить запись или удалить архив</a> <a href="#s3-archive">Записать архив в S3</a> <a href="#portal-connect">Подключить DVR к порталу</a> <a href="#operator-access">Открыть доступ к камерам</a> <a href="#protected-portal">Проверить зашифрованный архив в Portal</a> <a href="#portal-sessions">Завершить сеанс пользователя</a> <a href="#portal-favorites">Найти камеру</a> <a href="#viewer">Открыть эфир и архив</a> <a href="#onvif-motion">Разобрать событие</a> <a href="#agents">Подключить агента</a> <a href="#cameras">Проверить совместимость камер и видеорегистраторов</a> <a href="#protocols">Сравнить протоколы и кодеки</a> <a href="#event-template">Хранение по событиям в шаблоне</a> <a href="#archive-export">Выгрузка MP4</a> <a href="#export-watermark">Водяной знак на копии</a> <a href="#encrypted-playback">Разблокировать архив</a> <a href="#archive-recipients">Ключи для старых записей</a> <a href="#video-wall">Видеостена</a> <a href="#portal-call">Вход по звонку</a> <a href="#external-access">Доступ извне</a> <a href="#update-recovery">Ошибка 504</a> <a href="#external-monitoring">Оповещения</a> <a href="#troubleshooting">Диагностика</a> <a href="#api-examples">Примеры API</a></p>
+<p><a href="#capacity">Калькулятор конфигурации сервера</a> <a href="#initial-setup">Первоначальная настройка и диски</a> <a href="#first-camera">Подключить первую камеру</a> <a href="#recording-monitoring">Проверить запись всех камер</a> <a href="#stream-diagnostics">Нет изображения или записи</a> <a href="#archive-actions">Остановить запись или удалить архив</a> <a href="#s3-archive">Записать архив в S3</a> <a href="#portal-connect">Подключить DVR к порталу</a> <a href="#operator-access">Открыть доступ к камерам</a> <a href="#protected-portal">Проверить зашифрованный архив в Portal</a> <a href="#portal-sessions">Завершить сеанс пользователя</a> <a href="#portal-favorites">Найти камеру</a> <a href="#viewer">Открыть эфир и архив</a> <a href="#onvif-motion">Разобрать событие</a> <a href="#agents">Подключить агента</a> <a href="#cameras">Проверить совместимость камер и видеорегистраторов</a> <a href="#protocols">Сравнить протоколы и кодеки</a> <a href="#event-template">Хранение по событиям в шаблоне</a> <a href="#archive-export">Выгрузка MP4</a> <a href="#export-watermark">Водяной знак на копии</a> <a href="#encrypted-playback">Разблокировать архив</a> <a href="#archive-recipients">Ключи для старых записей</a> <a href="#video-wall">Видеостена</a> <a href="#portal-call">Вход по звонку</a> <a href="#external-access">Доступ извне</a> <a href="#update-recovery">Ошибка 504</a> <a href="#external-monitoring">Оповещения</a> <a href="#troubleshooting">Диагностика</a> <a href="#api-examples">Примеры API</a></p>
 </div>
 </section>
 <section id="installation" class="level2 manual-group">
 <h2 class="manual-group">Установка и расчёт ресурсов</h2>
+<section id="sizing" class="level3">
+<h3>Системные требования и подбор оборудования</h3>
+<p>Начните с <a href="#capacity">калькулятора конфигурации SesameDVR</a>. Введите число камер, средний битрейт одного потока и глубину архива. Поддерживаемые версии Linux и требования к установке перечислены в разделе <a href="#dvr-install">«Установка SesameDVR с нуля»</a>.</p>
+<section id="sizing-примеры-серверов-на-500-и-1-000-камер" class="level4" data-translation="sizing-sample-servers-for-500-and-1-000-cameras">
+<h4 data-translation="sizing-sample-servers-for-500-and-1-000-cameras">Примеры серверов на 500 и 1 000 камер</h4>
+<p>Эти ориентиры основаны на нагрузке действующих серверов. Фактическая производительность зависит от оборудования и сценария работы. Таблица не задаёт минимальные требования или гарантированное число камер на сервер.</p>
+<p>В обоих примерах каждая камера передаёт один поток H.264 или H.265 со средним битрейтом <strong>2 Мбит/с</strong>. Сервер записывает видео непрерывно <strong>10 суток</strong> без транскодирования. Длительность сегмента — <strong>4 с</strong>. На HDD оставляем свободными около <strong>30 %</strong> общей ёмкости.</p>
+<div class="hardware-table">
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">Компонент</th>
+<th style="text-align: left;">500 камер</th>
+<th style="text-align: left;">1 000 камер</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">CPU, физических ядер</td>
+<td style="text-align: left;">16</td>
+<td style="text-align: left;">24</td>
+</tr>
+<tr>
+<td style="text-align: left;">Оперативная память</td>
+<td style="text-align: left;">32 ГБ</td>
+<td style="text-align: left;">64 ГБ</td>
+</tr>
+<tr>
+<td style="text-align: left;">Системный SSD NVMe</td>
+<td style="text-align: left;">256 ГБ</td>
+<td style="text-align: left;">256 ГБ</td>
+</tr>
+<tr>
+<td style="text-align: left;">HDD для архива</td>
+<td style="text-align: left;">8 × 20 ТБ</td>
+<td style="text-align: left;">16 × 20 ТБ</td>
+</tr>
+<tr>
+<td style="text-align: left;">Сетевой интерфейс</td>
+<td style="text-align: left;">10 Гбит/с</td>
+<td style="text-align: left;">10 Гбит/с</td>
+</tr>
+<tr>
+<td style="text-align: left;">GPU</td>
+<td style="text-align: left;">Не требуется</td>
+<td style="text-align: left;">Не требуется</td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="sizing-как-распределить-данные-по-дискам" class="level4" data-translation="sizing-where-to-store-recordings-and-metadata">
+<h4 data-translation="sizing-where-to-store-recordings-and-metadata">Как распределить данные по дискам</h4>
+<ul>
+<li><strong>Системный SSD NVMe серверного класса.</strong> Разместите на нём ОС, SesameDVR и <a href="#initial-setup-когда-стоит-вынести-метаданные-на-ssd">каталог индексов и событий</a>. При поиске DVR читает индексы с SSD, пока на HDD записывается видео. Отдельный SSD только для метаданных не нужен. Если важна работа при отказе системного диска, установите второй SSD и объедините их в зеркало.</li>
+<li><strong>Архивные HDD.</strong> Для видео и файлов превью <a href="#initial-setup">добавьте каждый диск как отдельный том</a>. MultiVolume распределяет нагрузку между томами. В этих примерах HDD работают без RAID. При выходе диска из строя записи на нём могут быть потеряны.</li>
+</ul>
+<p>Для индексов и событий при сегментах по 4 с и глубине 10 суток ориентируйтесь на <strong>22–50 ГБ для 500 камер</strong> и <strong>45–100 ГБ для 1 000 камер</strong>. Чем короче сегменты, тем больше записей в индексе. Объём зависит и от того, как записи каждой камеры распределены между томами и как часто поступают события. Проверьте фактический прирост каталога за несколько типичных суток.</p>
+</section>
+<section id="sizing-когда-нужна-дополнительная-оценка" class="level4" data-translation="sizing-when-to-assess-performance-separately">
+<h4 data-translation="sizing-when-to-assess-performance-separately">Когда нужна дополнительная оценка</h4>
+<p><a href="#performance">Проверьте нагрузку</a> в часы пик, если планируете хотя бы один из следующих сценариев.</p>
+<ul>
+<li>Транскодирование видео или аудио, массовая генерация JPEG-превью.</li>
+<li>Много одновременных зрителей, интенсивный просмотр или экспорт архива.</li>
+<li>Сетевые хранилища SMB/NFS, RAID или объектное хранилище, например S3.</li>
+<li>Другие ресурсоёмкие сервисы на том же сервере.</li>
+</ul>
+<p>Для проверки используйте рабочие разрешения и частоту кадров камер. Включите шифрование и резервирование, если собираетесь их использовать. Сравните пиковый сетевой трафик, загрузку CPU, расход памяти и скорость дисков при одновременной записи, просмотре и выгрузке.</p>
+</section>
+</section>
 <section id="dvr-install" class="level3">
 <h3>Установка SesameDVR с нуля</h3>
 <p>SesameDVR можно запустить на отдельном сервере и сразу проверить камеру в браузере. <a href="#portal-install">SesamePortal</a> понадобится, когда вы решите объединить камеры нескольких DVR или разграничить доступ пользователей.</p>
@@ -652,7 +834,7 @@ document.addEventListener('DOMContentLoaded', () => {
 <ul>
 <li>Для новой установки выберите Ubuntu 22.04, 24.04 или 26.04 либо Debian 12 или 13 на <strong>x86-64</strong>. Понадобятся systemd, доступ через sudo, curl и доступ к репозиториям пакетов ОС.</li>
 <li>Проверьте с сервера доступ к сети камер и исходящий HTTPS к <code>license.sesameware.com</code> и <code>license-2.sesameware.com</code>. Сверьте системное время.</li>
-<li><a href="#capacity">Рассчитайте объём архива и нагрузку на сеть</a>. До подключения камер определите, на какие диски будете писать видео.</li>
+<li>Сверьтесь с <a href="#sizing">рекомендациями по оборудованию</a> и <a href="#capacity">рассчитайте конфигурацию сервера</a> для своих камер.</li>
 <li>Для примера с HTTPS подготовьте доменное имя DVR. Записи DNS A и, если она есть, AAAA должны вести на этот сервер. Проверьте <a href="#external-access">доступность TCP 80 и 443</a>. Установщик настроит nginx и запросит сертификат Let&#39;s Encrypt.</li>
 </ul>
 </section>
@@ -740,7 +922,50 @@ document.addEventListener('DOMContentLoaded', () => {
 </section>
 <section id="capacity" class="level3">
 <h3>Расчёт ёмкости архива и нагрузки на сервер</h3>
-<p>Для подбора дисков нужен <strong>средний битрейт записи</strong>, для выбора сетевого подключения — <strong>пиковый трафик в каждом направлении</strong>. Загрузку процессора и видеокарты проверьте на тех операциях, которые будут выполняться одновременно.</p>
+<p>Выберите пример или введите свои данные. Для каждой камеры учитывайте один записываемый поток со звуком. Сравните результат с <a href="#sizing">рекомендациями по оборудованию</a>.</p>
+<form id="capacity-tool" hidden aria-label="Калькулятор конфигурации сервера SesameDVR" data-gb="ГБ" data-tb="ТБ" data-mbps="Мбит/с" data-gbps="Гбит/с" data-write="МБ/с" data-number="Введите число" data-integer="Введите целое число" data-decimals="Знаков после запятой" data-minimum="минимум">
+<div class="estimate-examples"><strong>Загрузить пример</strong><button type="reset">500 камер</button><button type="button" data-streams="1000">1 000 камер</button></div>
+<div class="estimate-fields">
+<label>Камер с записью<input type="text" name="streams" value="500" inputmode="numeric" data-min="1" data-max="100000" data-precision="0" aria-describedby="estimate-error" autocomplete="off"></label>
+<label>Средний битрейт, Мбит/с<input type="text" name="rate" value="2" inputmode="decimal" data-min="0.001" data-max="100000" data-precision="3" aria-describedby="estimate-error" autocomplete="off"></label>
+<label>Одновременных просмотров<input type="text" name="views" value="18" inputmode="numeric" data-min="0" data-max="100000" data-precision="0" aria-describedby="estimate-error" autocomplete="off"></label>
+<label>Непрерывно, суток<input type="text" name="days" value="10" inputmode="numeric" data-min="1" data-max="36500" data-precision="0" aria-describedby="estimate-error" autocomplete="off"></label>
+<label>События сверх срока, суток<input type="text" name="extra" value="0" inputmode="numeric" data-min="0" data-max="36500" data-precision="0" aria-describedby="estimate-error" autocomplete="off"></label>
+<label>Доля времени с событиями, %<input type="text" name="motion" value="20" inputmode="decimal" data-min="0" data-max="100" data-precision="3" aria-describedby="estimate-error" autocomplete="off"></label>
+<label>Ёмкость одного HDD, ТБ<input type="text" name="hdd" value="20" inputmode="decimal" data-min="0.001" data-max="100000" data-precision="3" aria-describedby="estimate-error" autocomplete="off"></label>
+<label>Резерв на HDD, %<input type="text" name="reserve" value="30" inputmode="decimal" data-min="0" data-max="99" data-precision="3" aria-describedby="estimate-error" autocomplete="off"></label>
+<label>Длительность сегмента, с<input type="text" name="segment" value="4" inputmode="decimal" data-min="0.1" data-precision="1" aria-describedby="estimate-error" autocomplete="off"></label>
+</div>
+<p role="status" id="estimate-error" hidden></p>
+<div aria-live="polite" id="estimate-results">
+<div class="estimate-block"><h4>Расчётная нагрузка</h4>
+<dl>
+<div><dt>Объём видеозаписей</dt><dd id="estimate-video"></dd></div>
+<div><dt>Непрерывная запись</dt><dd id="estimate-base"></dd></div>
+<div><dt>События сверх срока</dt><dd id="estimate-motion"></dd></div>
+<div><dt>Входящий трафик</dt><dd id="estimate-network"></dd></div>
+<div><dt>Исходящий трафик</dt><dd id="estimate-out"></dd></div>
+<div><dt>Скорость записи</dt><dd id="estimate-write"></dd></div>
+<div><dt>Индексы и события</dt><dd id="estimate-metadata"></dd></div>
+</dl>
+</div>
+<div class="estimate-block"><h4>Рекомендуемая конфигурация сервера</h4>
+<dl>
+<div><dt>CPU, физических ядер<span class="estimate-limit" hidden> (для 1 000 камер)</span></dt><dd id="estimate-cpu"></dd></div>
+<div><dt>Оперативная память<span class="estimate-limit" hidden> (для 1 000 камер)</span></dt><dd id="estimate-ram"></dd></div>
+<div><dt>Системный SSD NVMe</dt><dd id="estimate-ssd"></dd></div>
+<div><dt>Нужно с резервом</dt><dd id="estimate-total"></dd></div>
+<div><dt>Диски для архива</dt><dd id="estimate-drives"></dd></div>
+<div><dt>Общая ёмкость HDD</dt><dd id="estimate-installed"></dd></div>
+<div><dt>Свободно на HDD</dt><dd id="estimate-free"></dd></div>
+<div><dt>Сетевой интерфейс</dt><dd id="estimate-nic"></dd></div>
+</dl>
+</div>
+<p class="estimate-note">CPU и RAM — ориентиры для записи без транскодирования. <strong id="estimate-reference" hidden>Для системы свыше 1 000 камер проверьте производительность под своей нагрузкой. Значения CPU и RAM приведены только для 1 000 камер.</strong> <a href="#sizing">Условия и ограничения</a></p>
+</div>
+</form>
+<p><strong>Как читать результат.</strong> Для 500 камер по 2 Мбит/с за 10 суток накопится 108 ТБ видео. Чтобы оставить свободными 30 % общей ёмкости, разделите 108 на 0,70. Получится <strong>154,29 ТБ</strong>. Нужно 8 HDD по 20 ТБ. Из установленных 160 ТБ свободны 52 ТБ, то есть <strong>32,5 %</strong>. Для 1 000 камер получится 216 ТБ видео и 16 таких же дисков.</p>
+<p>В расчёте используются номинальные ёмкости отдельных HDD без RAID. Отдельно учтите место под файловую систему, превью и таймлапсы. Расчётный резерв не меняет пороги очистки в DVR. Для <a href="#s3-archive">записи в S3</a> отдельно оцените локальный буфер на время обрыва связи.</p>
 <section id="capacity-1-соберите-данные-по-камерам" class="level4" data-translation="capacity-1-collect-camera-data">
 <h4 data-translation="capacity-1-collect-camera-data">1. Соберите данные по камерам</h4>
 <p>Разделите камеры на группы с одинаковыми настройками. Для каждой группы запишите число потоков, их битрейт вместе со звуком, срок непрерывной записи и дополнительный срок хранения событий. Если на DVR включено транскодирование, учитывайте отдельно битрейт на входе и после обработки.</p>
@@ -788,30 +1013,13 @@ document.addEventListener('DOMContentLoaded', () => {
 </section>
 <section id="capacity-3-подставьте-параметры-своей-группы-камер" class="level4" data-translation="capacity-3-enter-the-values-for-your-camera-group">
 <h4 data-translation="capacity-3-enter-the-values-for-your-camera-group">3. Подставьте параметры своей группы камер</h4>
-<p>Укажите число записываемых потоков и средний битрейт одного потока. Калькулятор использует этот битрейт для приёма, записи и просмотра. Если вы храните только непрерывную запись, в поле <strong>«Дополнительно, суток»</strong> укажите 0.</p>
-<p><strong>Как считать одновременные просмотры.</strong> Одна открытая камера у одного пользователя — один просмотр. Если два пользователя смотрят по 9 камер, укажите <strong>18</strong>, даже если оба смотрят одни и те же камеры. Если видео никто не смотрит, укажите <strong>0</strong>. Это поле влияет только на исходящий трафик.</p>
-<form id="capacity-tool" hidden aria-label="Расчёт архива и сети">
-<div class="estimate-fields">
-<label>Потоков с записью<input type="text" name="streams" value="16" inputmode="numeric" data-min="1" data-max="100000" aria-describedby="estimate-error" autocomplete="off"></label>
-<label>Битрейт, Мбит/с<input type="text" name="rate" value="4" inputmode="decimal" data-min="0.001" data-max="100000" aria-describedby="estimate-error" autocomplete="off"></label>
-<label>Непрерывно, суток<input type="text" name="days" value="14" inputmode="numeric" data-min="1" data-max="36500" aria-describedby="estimate-error" autocomplete="off"></label>
-<label>Дополнительно, суток<input type="text" name="extra" value="7" inputmode="numeric" data-min="0" data-max="36500" aria-describedby="estimate-error" autocomplete="off"></label>
-<label>Доля событий, %<input type="text" name="motion" value="20" inputmode="decimal" data-min="0" data-max="100" aria-describedby="estimate-error" autocomplete="off"></label>
-<label>Резерв места, %<input type="text" name="reserve" value="15" inputmode="decimal" data-min="0" data-max="99" aria-describedby="estimate-error" autocomplete="off"></label>
-<label>Одновременных просмотров<input type="text" name="views" value="18" inputmode="numeric" data-min="0" data-max="100000" aria-describedby="estimate-error" autocomplete="off"></label>
-<button type="reset">Вернуть пример</button>
-</div>
-<p role="status" id="estimate-error" hidden></p>
-<div aria-live="polite" aria-atomic="true" id="estimate-results">
-<dl>
-<dt>Непрерывная запись</dt><dd id="estimate-base"></dd>
-<dt>Сверх основного срока</dt><dd id="estimate-motion"></dd>
-<dt>Ёмкость с резервом</dt><dd id="estimate-total"></dd>
-</dl>
-<p id="estimate-network"></p>
-</div>
-</form>
-<p>Сложите результаты для всех групп. При резерве <strong>15 %</strong> под записи отводится 85 % доступной ёмкости. Для примера выше нужно 10,64 / 0,85 ≈ <strong>12,52 ТБ</strong> после создания RAID и файловой системы. Резерв в примере выбран для расчёта. Сверьте его с порогами очистки и отдельно учтите место под индексы, превью и таймлапсы. При записи в S3 <a href="#s3-archive">оцените локальный буфер</a> на время возможного обрыва связи.</p>
+<p><strong>Просмотры.</strong> Одна открытая камера у одного пользователя — один просмотр. Если два пользователя смотрят по 9 камер, укажите <strong>18</strong>, даже если оба смотрят одни и те же камеры. Если видео никто не смотрит, укажите <strong>0</strong>. Приём, запись и просмотр рассчитаны для одинакового битрейта. Число просмотров влияет на исходящий трафик и выбор сетевого интерфейса.</p>
+<p><strong>События.</strong> Если нужна только непрерывная запись, оставьте 0 дополнительных суток. Доля времени с событиями учитывается только для дополнительных суток.</p>
+<p><strong>Несколько групп.</strong> Если камеры отличаются, выполните расчёт для каждой группы. При одинаковом резерве сложите требуемую ёмкость всех групп и только потом округлите число HDD вверх. Сложите входящий и исходящий трафик по отдельности. Для CPU и RAM ориентируйтесь на общее число камер.</p>
+<p><strong>CPU и оперативная память.</strong> До 500 камер берём долю от 16 физических ядер и 32 ГБ пропорционально числу камер. Между 500 и 1 000 камер линейно увеличиваем оценку до 24 ядер и 64 ГБ. Число ядер округляем вверх с шагом 2, память — с шагом 4 ГБ. Например, для 750 камер ориентир составит <strong>20 ядер и 48 ГБ</strong>. Свыше 1 000 камер показываем для сравнения конфигурацию на 1 000 камер. Эти ориентиры основаны на опыте эксплуатации серверов. Уточните их при <a href="#performance">проверке производительности</a>.</p>
+<p><strong>Метаданные.</strong> Для 1 000 камер, 10 суток и сегментов по 4 с ориентир составляет 45–100 ГБ. Калькулятор оценивает количество сегментов по общей длительности видео, включая дополнительные записи событий. При вдвое более коротких сегментах оценка удваивается. Реальные границы сегментов зависят от ключевых кадров, а размер метаданных — ещё и от числа томов и частоты событий.</p>
+<p><strong>Системный SSD.</strong> К верхней оценке метаданных калькулятор прибавляет 64 ГБ для ОС, SesameDVR и журналов, оставляет 20 % SSD свободными и округляет ёмкость вверх до типового размера. Это допущения для предварительного подбора. Если на SSD есть другие данные, учтите их отдельно.</p>
+<p><strong>Сеть.</strong> Для полнодуплексного подключения калькулятор выбирает большую из двух средних скоростей и оставляет не менее 20 % пропускной способности свободными. При нагрузке до 800 Мбит/с включительно предлагается порт 1 Гбит/с. Следующие варианты — 10, 25, 40 Гбит/с и выше. Проверьте результат по пиковому трафику.</p>
 </section>
 <section id="capacity-4-проверьте-сеть-и-нагрузку" class="level4" data-translation="capacity-4-check-network-and-processing-load">
 <h4 data-translation="capacity-4-check-network-and-processing-load">4. Проверьте сеть и нагрузку</h4>
@@ -1007,7 +1215,8 @@ document.addEventListener('DOMContentLoaded', () => {
 </section>
 <section id="initial-setup-когда-стоит-вынести-метаданные-на-ssd" class="level4" data-translation="initial-setup-when-to-move-metadata-to-an-ssd">
 <h4 data-translation="initial-setup-when-to-move-metadata-to-an-ssd">Когда стоит вынести метаданные на SSD</h4>
-<p>Если видео хранится на HDD, а для индексов и событий выделен SSD, откройте <strong>Настройки → Хранилище → Индексы и события</strong>. Подготовьте на SSD отдельный каталог с правом записи для службы DVR, например <code>/srv/ssd/dvr-metadata</code>. Он должен находиться вне корневых каталогов архивных томов.</p>
+<p>Если видео хранится на HDD, индексы и события можно разместить на <a href="#sizing">системном SSD NVMe</a> вместе с ОС и SesameDVR. Для этого достаточно отдельного каталога на SSD. Второй диск покупать не обязательно.</p>
+<p>Откройте <strong>Настройки → Хранилище → Индексы и события</strong>. Подготовьте на SSD отдельный каталог с правом записи для службы DVR, например <code>/srv/ssd/dvr-metadata</code>. Он должен находиться вне корневых каталогов архивных томов.</p>
 <p>Укажите путь в поле <strong>«Отдельный каталог метаданных»</strong> и нажмите <strong>«Сохранить»</strong>. Этот путь станет значением по умолчанию для <strong>новых</strong> потоков и томов. При создании можно выбрать локальное размещение.</p>
 <p>Для уже работающих камер и томов запустите перенос из карточки нужного объекта или воспользуйтесь массовой командой. Для камер переносятся индексы, данные событий и связанные служебные файлы. У томов свой набор данных — состояние записи и журнал удаления. Видеозаписи и файлы превью остаются на архивных дисках.</p>
 <p>При онлайн-переносе по камерам запись и очистка продолжаются. Очередь можно приостановить между камерами и продолжить позже. Проверьте число перенесённых потоков и томов в сводке, затем откройте запись за время до переноса. Чтобы вернуть метаданные на исходный диск, используйте обратный перенос в карточке. Изменение общего пути влияет только на следующие создаваемые объекты.</p>
@@ -4675,12 +4884,6 @@ document.addEventListener('DOMContentLoaded', () => {
 </tbody>
 </table>
 </section>
-<section id="sizing" class="level3">
-<h3>Параметры для подбора конфигурации</h3>
-<p><a href="#capacity">Рассчитайте ёмкость архива и нагрузку на сеть</a> для своих камер. На пробной группе <a href="#performance">проверьте производительность сервера</a>.</p>
-<p>Для подбора сервера нужны количество камер, кодеки, разрешение, FPS, средний и пиковый битрейт, глубина обычного и событийного архива. Отдельно учитываются число одновременных зрителей, размеры видеостен, выбранные протоколы playback, транскодирование, шифрование и failover.</p>
-<p>В спецификации поставки следует зафиксировать ресурсы CPU/GPU, RAM, дисковую ёмкость и производительность, пропускную способность сети, версии компонентов и лицензионные опции. Требуемую производительность подтверждают для выбранного профиля нагрузки.</p>
-</section>
 <section id="history" class="level3">
 <h3>Хронология SesameDVR</h3>
 <div class="topic-links">
@@ -4987,45 +5190,6 @@ document.addEventListener('DOMContentLoaded', () => {
 </div>
 <dialog aria-label="Скриншот интерфейса"><form method="dialog"><button type="button" id="enlarge" aria-pressed="false">В натуральную величину</button><button autofocus>Закрыть</button></form><div class="photo" tabindex="0" role="region" aria-label="Область просмотра"><img alt></div></dialog>
 <script>
-const calculator = document.getElementById('capacity-tool');
-if (calculator) {
-  const numeric = new Intl.NumberFormat('ru-RU', {maximumFractionDigits: 3});
-  const capacityText = gb => gb >= 1000 ? new Intl.NumberFormat('ru-RU', {maximumFractionDigits: 2}).format(gb/1000) + ' ТБ' : numeric.format(gb) + ' ГБ';
-  const display = name => document.getElementById('estimate-' + name);
-  function estimateStorage() {
-    const values = {};
-    let reason = '';
-    for (const field of calculator.querySelectorAll('input')) {
-      const raw = field.value.trim().replace(',', '.');
-      const value = Number(raw);
-      const min = Number(field.dataset.min), max = Number(field.dataset.max);
-      const integer = field.inputMode === 'numeric';
-      const valid = /^[0-9]+(?:[.][0-9]{1,3})?$/.test(raw) && value >= min && value <= max && (!integer || Number.isInteger(value));
-      field.setAttribute('aria-invalid', String(!valid));
-      if (!valid && !reason) {
-        reason = '«' + field.labels[0].textContent + '» — введите ' + (integer ? 'целое число' : 'число') + ' от ' + numeric.format(min) + ' до ' + numeric.format(max) + (integer ? '.' : ' с точностью до трёх знаков после запятой.');
-      }
-      values[field.name] = value;
-    }
-    display('error').textContent = reason;
-    display('error').hidden = !reason;
-    display('results').hidden = !!reason;
-    if (reason) return;
-    const {streams,rate,days,extra,motion,reserve,views} = values;
-    const input = streams * rate;
-    const base = input * 10.8 * days;
-    const events = input * 10.8 * extra * motion / 100;
-    display('base').textContent = capacityText(base);
-    display('motion').textContent = capacityText(events);
-    display('total').textContent = capacityText((base + events) / (1 - reserve/100));
-    display('network').textContent = 'Приём ' + numeric.format(input) + ' Мбит/с · Запись ' + numeric.format(input / 8) + ' МБ/с · Исходящий трафик при просмотре ' + numeric.format(views * rate) + ' Мбит/с';
-  }
-  calculator.addEventListener('submit', event => event.preventDefault());
-  calculator.addEventListener('input', estimateStorage);
-  calculator.addEventListener('reset', () => requestAnimationFrame(estimateStorage));
-  estimateStorage();
-  calculator.hidden = false;
-}
 const menu = document.getElementById('contents');
 const compact = matchMedia('(max-width:850px)');
 function sizeMenu() { menu.open = !compact.matches || location.hash === '#contents'; }

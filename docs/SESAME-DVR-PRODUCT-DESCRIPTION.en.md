@@ -139,9 +139,15 @@ archive recording, the latest previews replace the previous ones.
 
 ### Storage and Scaling
 
-Camera indexes, events and volume metadata can reside on an SSD while video
-remains on HDDs. The default directory applies to new streams and volumes.
-Existing camera metadata can be moved while recording continues.
+When [choosing a server](https://rosteleset.github.io/SesamePortal/user-manual/en/#sizing),
+we recommend one server-grade NVMe SSD for the operating system, SesameDVR,
+camera indexes, events and volume metadata. A separate SSD for metadata is
+optional. The default directory applies to new cameras and volumes. You can
+move existing camera metadata while recording continues.
+
+[Estimate archive capacity](https://rosteleset.github.io/SesamePortal/user-manual/en/#capacity)
+and allow space for previews. We recommend using each HDD as a separate
+volume without RAID.
 
 Use `SingleVolume` for a single disk or `MultiVolume` to spread recordings
 across several disks. Assign a specific volume to a stream or select a
@@ -369,7 +375,7 @@ system:
 - the default video archive in `/var/dvr/segments`;
 - additional archive volumes under the roots configured for storage volumes;
 - previews on disk, in S3, or in memory depending on the configuration.
-- ONVIF events in `/var/dvr/onvif-events`;
+- ONVIF events in `/var/dvr/onvif-events` or the configured metadata directory;
 - the application in `/opt/sesame-dvr/current`.
 
 The archive does not require a separate database.

@@ -766,10 +766,14 @@ check archive access through public nginx.
 
 ## Archive Storage
 
-Sesame DVR offers two local disk modes.
+Before connecting cameras, [choose a server and disks](https://rosteleset.github.io/SesamePortal/user-manual/en/#sizing)
+and [estimate archive capacity](https://rosteleset.github.io/SesamePortal/user-manual/en/#capacity).
 
-- `SingleVolume` - one archive root;
-- `MultiVolume` - multiple storage volumes.
+For a local archive, we recommend independent HDDs without RAID. Select
+`SingleVolume` for one disk. For multiple disks, select `MultiVolume` and add
+each HDD as a separate volume. The DVR distributes recordings across volumes
+without duplicating them. If a disk fails, recordings on the other disks remain
+available.
 
 Select the S3 volume in each stream’s archive settings.
 Automatic disk placement excludes S3.
@@ -781,9 +785,12 @@ for recovery. Check uploads in **Monitoring → Storage → S3**.
 A legacy configuration without a `storage` block automatically operates as
 `SingleVolume` with the `default` volume whose root is `dvrRoot`.
 
-Under Settings → Storage → Indexes and Events, set an SSD directory for
-new streams and volumes. Start a separate metadata move for existing objects.
-Camera recording continues during the move. Video stays on the archive disk.
+Under Settings → Storage → Indexes and Events, choose a directory on the
+server-grade NVMe SSD that holds the operating system and SesameDVR. A separate
+SSD for metadata is optional. Keep the directory outside all archive volume
+roots. This setting applies to new streams and volumes by default. For existing
+streams and volumes, start a separate metadata move. Camera recording continues
+while indexes move. Video and previews stay on the HDDs.
 
 ### Grouping archive segments
 
@@ -820,7 +827,8 @@ deletion queue and disk load in Monitoring.
 ### Write Policies
 
 - `single` - new segments are written to the selected primary volume.
-- `round_robin` - new segments rotate across writable volumes.
+- `round_robin` assigns cameras or segments to writable volumes in turn,
+  depending on `Scope`.
 - `weighted_round_robin` - round-robin with `Weight` taken into account.
 - `least_used` - selects the volume with the lower `usedPercent`, then the one
   with more `freeBytes`.
@@ -990,7 +998,8 @@ A typical protected installation uses:
 - `/var/lib/sesame-dvr/license.json` - license;
 - `/var/dvr/segments` - legacy/default video archive layout;
 - `/var/dvr/previews` - preview cache;
-- `/var/dvr/onvif-events` - ONVIF events;
+- `/var/dvr/onvif-events` - typical ONVIF event directory. If you moved
+  events, check the selected metadata directory.
 - `/var/dvr/tmp` - installer, update, and debug temporary files;
 - `/etc/systemd/system/sesame-dvr.service` - service unit;
 - `/etc/nginx/sites-available/sesame-dvr.conf` - nginx site when published.
