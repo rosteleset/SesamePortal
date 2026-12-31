@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: SesameDVR HTTP API
-  version: '2026-12-29'
+  version: '2026-12-31'
   description: Client integration reference. Use the management token only from a trusted backend. Use playback
     URLs and a viewer token for media. Public streams may not require a token. Check the installed version, enabled
     outputs and permissions before relying on an operation. The API revision date does not identify a server release.
@@ -1572,6 +1572,7 @@ paths:
       - Viewer: []
       - {}
       description: Omit bucket to examine individual intervals.
+        For ongoing ONVIF motion, to and duration in intervals may change until the camera reports the end. Recovery after a restart includes the saved part of the event and excludes downtime.
       parameters:
       - in: path
         name: name
@@ -2042,6 +2043,7 @@ paths:
       description: Shorter retention can trigger deletion. Check the effective settings after saving.
         Sending videoTranscode replaces the entire object. Read the current settings first and include all
         values you want to keep. Omitting mode inside videoTranscode disables transcoding.
+        When changing the source host, set onvifHostChange to ask to request confirmation for linked ONVIF devices. If none match, the changes are saved immediately.
       parameters:
       - in: path
         name: name
@@ -2077,7 +2079,7 @@ paths:
         '404':
           $ref: '#/components/responses/HTTP404'
         '409':
-          $ref: '#/components/responses/HTTP409'
+          $ref: '#/components/responses/StreamUpdateConflict'
         '422':
           $ref: '#/components/responses/HTTP422'
     put:
@@ -2091,6 +2093,7 @@ paths:
       description: Shorter retention can trigger deletion. Check the effective settings after saving.
         Sending videoTranscode replaces the entire object. Read the current settings first and include all
         values you want to keep. Omitting mode inside videoTranscode disables transcoding.
+        When changing the source host, set onvifHostChange to ask to request confirmation for linked ONVIF devices. If none match, the changes are saved immediately.
       parameters:
       - in: path
         name: name
@@ -2126,7 +2129,7 @@ paths:
         '404':
           $ref: '#/components/responses/HTTP404'
         '409':
-          $ref: '#/components/responses/HTTP409'
+          $ref: '#/components/responses/StreamUpdateConflict'
         '422':
           $ref: '#/components/responses/HTTP422'
     delete:
@@ -4151,6 +4154,7 @@ paths:
       security:
       - Management: []
       - ManagementHeader: []
+      description: Returns the latest sample without starting GPU polling. After the last NVENC video encoder stops, the next sample has sample.cards=[] and sample.error=null. Metrics for other video encoders remain in sample.streams.
       parameters:
       - in: query
         name: history
@@ -4165,6 +4169,52 @@ paths:
             application/json:
               schema:
                 type: object
+                properties:
+                  enabled:
+                    type: boolean
+                  pending:
+                    type: boolean
+                  ageMs:
+                    type: integer
+                    format: int64
+                    minimum: 0
+                    description: Sample age in milliseconds. Values above 15,000 indicate stale data.
+                  sample:
+                    description: Null before the first sample.
+                    anyOf:
+                    - type: 'null'
+                    - type: object
+                      properties:
+                        sampledAt:
+                          type: integer
+                          format: int64
+                          description: Unix time in milliseconds
+                        cards:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              index:
+                                type: integer
+                              name:
+                                type: string
+                        streams:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              name:
+                                type: string
+                              encoder:
+                                type: string
+                        error:
+                          anyOf:
+                          - type: string
+                          - type: 'null'
+                  history:
+                    anyOf:
+                    - type: object
+                    - type: 'null'
         '401':
           $ref: '#/components/responses/HTTP401'
         '403':
@@ -6804,6 +6854,10 @@ paths:
       - Flussonic API
       summary: Export an MP4 file to server storage or S3
       operationId: flusExport
+      description: >-
+        Synchronously saves an MP4 on the server or in S3. For a configured volume, the DVR uses the bucket
+        and credentials from the volume settings. The source recordings can be on another volume. Reusing
+        the same object key overwrites the S3 object. Archive cleanup does not delete exported copies.
       security:
       - Management: []
       - ManagementHeader: []
@@ -6838,12 +6892,29 @@ paths:
         required: true
         schema:
           type: string
-        description: Destination on the server or in object storage
+          minLength: 1
+          pattern: '\.[mM][pP]4$'
+        description: >-
+          Absolute server path or `s3-volume://{volumeId}/exports/clip.mp4`.
+          On a configured volume, use a path under `exports/` relative to the volume prefix.
+          Empty components, `.`, `..` and file names made up of 64 hexadecimal digits
+          followed by `.mp4` are not allowed. Direct `s3://` URIs require credentials in the URL.
+        example: s3-volume://cold/exports/entrance-01/clip.mp4
       responses:
         '200':
-          description: Success
+          description: File saved. The response body is empty.
         '400':
-          $ref: '#/components/responses/HTTP400'
+          description: Check the parameters, volume ID and path.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error]
+                properties:
+                  error:
+                    type: string
+              example:
+                error: invalid_s3_volume
         '401':
           $ref: '#/components/responses/HTTP401'
         '403':
@@ -6852,6 +6923,69 @@ paths:
           $ref: '#/components/responses/HTTP404'
         '422':
           $ref: '#/components/responses/HTTP422'
+        '500':
+          description: MP4 export failed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error]
+                properties:
+                  error:
+                    type: string
+                    enum: [dvr_export_failed]
+              example:
+                error: dvr_export_failed
+        '502':
+          description: S3 upload failed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error]
+                properties:
+                  error:
+                    type: string
+                    enum: [s3_export_failed]
+                  upstreamStatus:
+                    type: integer
+                    description: HTTP status from S3, if available.
+              example:
+                error: s3_export_failed
+                upstreamStatus: 403
+        '503':
+          description: The server is busy exporting video. Retry after the indicated delay.
+          headers:
+            Retry-After:
+              description: Delay in seconds before retrying
+              schema:
+                type: integer
+                minimum: 0
+              example: 5
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error]
+                properties:
+                  error:
+                    type: string
+                    enum: [dvr_export_busy]
+              example:
+                error: dvr_export_busy
+        '504':
+          description: The export timed out. Try a shorter interval.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error]
+                properties:
+                  error:
+                    type: string
+                    enum: [dvr_export_timed_out]
+              example:
+                error: dvr_export_timed_out
   /streamer/api/v3/streams/{name}/dvr/ranges:
     delete:
       tags:
@@ -8513,6 +8647,36 @@ components:
           type: boolean
         videoTranscode:
           $ref: '#/components/schemas/VideoTranscode'
+    OnvifHostChange:
+      type: object
+      required: [oldHost, newHost, devices]
+      properties:
+        oldHost:
+          type: string
+        newHost:
+          type: string
+        devices:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [id, name, port, otherStreams]
+            properties:
+              id:
+                type: string
+              name:
+                anyOf:
+                - type: string
+                - type: 'null'
+              port:
+                type: integer
+                minimum: 1
+                maximum: 65535
+              otherStreams:
+                type: array
+                description: Other streams receiving events from this device. Their video URLs will not change.
+                items:
+                  type: string
     StreamChanges:
       type: object
       minProperties: 1
@@ -8676,6 +8840,12 @@ components:
           - video_file
         source:
           type: string
+        onvifHostChange:
+          description: Omit to update only the stream. Use ask to request confirmation for devices with events enabled on the old host and the same route. To confirm, send the unchanged change object from the 409 onvif_host_change_requires_confirmation response.
+          oneOf:
+          - type: string
+            enum: [ask]
+          - $ref: '#/components/schemas/OnvifHostChange'
         enabled:
           type: boolean
         push:
@@ -9689,6 +9859,37 @@ components:
       description: Access denied or feature disabled
     HTTP404:
       description: Resource missing or unavailable to this user
+    StreamUpdateConflict:
+      description: No changes were saved. For onvif_host_change_requires_confirmation, review the proposed hosts and affected streams. For config_changed, read the settings again. For onvif_device_already_exists, check for a device at the new address.
+      content:
+        application/json:
+          schema:
+            oneOf:
+            - type: object
+              required: [error, change]
+              properties:
+                error:
+                  type: string
+                  enum: [onvif_host_change_requires_confirmation]
+                change:
+                  $ref: '#/components/schemas/OnvifHostChange'
+            - type: object
+              required: [error]
+              properties:
+                error:
+                  type: string
+                  not:
+                    enum: [onvif_host_change_requires_confirmation]
+          example:
+            error: onvif_host_change_requires_confirmation
+            change:
+              oldHost: camera-old.example.org
+              newHost: camera-new.example.org
+              devices:
+              - id: camera-01
+                name: Entrance
+                port: 80
+                otherStreams: [entrance-preview]
     HTTP409:
       description: The current state conflicts with this request
     HTTP413:

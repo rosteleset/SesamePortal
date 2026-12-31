@@ -208,6 +208,8 @@ Follow the segment URLs in the playlist, preserving every parameter.
 
 ### Export MP4
 
+To save the MP4 on the server or in S3, use the [Flussonic API export](#flussonic-api).
+
 For `GET /{name}/archive-{from}-{duration}.mp4`, specify the start and **duration** in seconds. This request saves one minute starting at 08:02 UTC from an unencrypted archive.
 
 ```bash
@@ -249,6 +251,8 @@ Encrypted archives require the recipient’s key and DVR permission to transfer 
 
 2. Select the interval with `state` set to `motion` for the stream. Here motion started at 08:02:00 UTC. [Check video availability](#check-a-time-interval) at that time. The DVR can retain events and video for different periods.
 3. Pass `from` to `embed.html?dvr=true&from=1780300920` or [get a preview](#get-a-single-frame-from-the-archive) with `preview.mp4?time=1780300920`. To download one minute starting at the event, use `archive-1780300920-60.mp4`.
+
+While ONVIF motion is in progress, `to` and `duration` in `intervals` are provisional. They can increase on subsequent requests and decrease when the camera reports the actual end of motion. After a restart, the DVR recovers the part of the event up to the last saved confirmation. It excludes downtime.
 
 ### Play motion only
 
@@ -319,6 +323,18 @@ Check `enabled` (enabled in the configuration), `running` (ingest started) and `
 In the response to `GET /api/streams/{name}`, `displayName` can be `null`. In that case, use `name` as the label. The `retentionDays` value can be a fraction of a day. For example, `0.5` means 12 hours.
 
 **Before changing transcoding settings**, read the current settings with `GET /api/streams/{name}`. Both `PATCH` and `PUT` replace the entire `videoTranscode` object when you include it. Sending only `{"videoTranscode":{"fps":15}}` resets `mode` to `none` and disables transcoding. To change only the frame rate, include the current mode and all other transcoding settings you want to keep alongside `fps`.
+
+### Change the stream host and its ONVIF devices together
+
+By default, `PATCH` and `PUT /api/streams/{name}` change only the stream. If the camera moves to a new IP address or hostname, event delivery from the old ONVIF address may stop.
+
+1. Send the new `source` and `"onvifHostChange":"ask"` in the same request to check for linked devices. For example, send `PATCH /api/streams/entrance-01` with `{"source":"rtsp://camera-new.example.org/live","onvifHostChange":"ask"}`.
+2. If no devices match, the DVR **saves the changes immediately** and returns `200`. For `direct` and `hls_passthrough`, it checks enabled devices linked to the stream with events enabled, the old host and the same connection route (direct or through the same agent). Changing only the port, path or password does not trigger a prompt.
+3. A `409 onvif_host_change_requires_confirmation` response means nothing has been saved yet. Show the user `change.oldHost`, `change.newHost` and `change.devices`. Each device’s `otherStreams` lists other streams that receive its events.
+
+If the user approves, repeat the request, replacing `"ask"` with the complete, unchanged `change` object from the response. The DVR saves the stream and all listed ONVIF host changes together, preserves ONVIF service ports and restarts active subscriptions. Other streams keep their video URLs.
+
+To change only the stream, repeat the request without `onvifHostChange`. To cancel, do not repeat it. For `409 config_changed`, read the current settings and obtain fresh confirmation. For `409 onvif_device_already_exists`, check which device already uses the new address. In either case, the settings remain unchanged.
 
 ### Source types
 
@@ -639,6 +655,10 @@ If a camera stops recording, check ingest activity, available storage and the en
 
 Both history endpoints accept `max_points`, the requested number of data points. The default is 2,400. The server limits positive values to the range 100 to 20,000. For example, it treats `max_points=10` as 100, so you may receive more than ten points.
 
+**GPU monitoring.** `GET /api/system/transcoding` returns the latest sample. Before the first measurement, `sample=null`. Treat the data as stale if `ageMs` exceeds 15,000. The DVR polls NVIDIA GPUs only while NVENC is encoding video. Calling this endpoint does not start GPU polling.
+
+After the last NVENC encoder stops, the next sample normally contains `sample.cards=[]` and `sample.error=null`. Metrics for other video encoders remain in `sample.streams`.
+
 ### Bitrate and logs for one stream
 
 For bitrate history, choose `1h`, `6h`, `24h` (default) or `7d`. The server returns multiple streams. The `name` query parameter does not filter results. This `jq` example selects a stream on the client and prints Unix milliseconds and bits per second.
@@ -814,6 +834,42 @@ Example `PUT /streamer/api/v3/streams/entrance-01` for an RTSP source with seven
 - `protocols` controls the `hls`, `cmaf` (LL-HLS), `webrtc`, `api`, `mp4`, `jpeg` and `player` outputs. With `whitelist: true`, omitted outputs are disabled. They are enabled when `whitelist` is false or omitted inside the object. Omitting `protocols` preserves current settings. Sending `protocols: null` restores defaults.
 
 To find running streams with no incoming traffic, combine `stats.alive=false`, `stats.running=true` and `stats.bytes_in=0`. The `stats.bytes_in_total` field shows cumulative incoming bytes.
+
+**Export MP4 to a configured S3 volume**
+
+To save one minute of video to a bucket, set `path` to the volume ID from
+`storage.s3Volumes` and a path under `exports/`, as shown below. Replace `cold`
+with your volume ID. Set `from` to the start time in Unix seconds and `duration`
+to the length in seconds. The source recordings can stay on a local disk.
+
+```bash
+curl --fail-with-body --silent --show-error --get --request POST \
+  -H "Authorization: Bearer $DVR_TOKEN" \
+  --data-urlencode "from=1780300920" \
+  --data-urlencode "duration=60" \
+  --data-urlencode "path=s3-volume://cold/exports/entrance-01/clip.mp4" \
+  "$DVR_URL/streamer/api/v3/streams/entrance-01/dvr/export"
+```
+
+If the volume prefix is `site`, the object key is
+`site/exports/entrance-01/clip.mp4`. The DVR uses the bucket and credentials
+from the volume settings. Do not include empty path components, `.` or `..`.
+File names consisting of 64 hexadecimal digits followed by `.mp4` are reserved.
+
+The request is synchronous. An empty `200` response confirms that the file
+has been saved. **Exporting to the same key replaces the object.** Archive
+cleanup does not delete exported MP4 files. Use a distinct name for each clip.
+
+- `400` — check the parameters, volume ID and path.
+- `502 s3_export_failed` — check the DVR’s access to the bucket. If S3 returned
+  an HTTP status, `upstreamStatus` contains that code.
+- `503 dvr_export_busy` — retry after the delay in `Retry-After`.
+- `504 dvr_export_timed_out` — try a shorter interval.
+
+For a local file, use an absolute path ending in `.mp4` on the server.
+Direct `s3://` URLs are supported for compatibility. They contain credentials
+that may appear in request logs. Use `s3-volume://` to keep credentials
+out of the URL.
 
 ### Import recordings from Flussonic
 

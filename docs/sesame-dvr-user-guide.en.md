@@ -577,9 +577,17 @@ ONVIF device fields:
 - `Events retention days` - ONVIF event retention period;
 - `Pull interval seconds` - PullPoint event polling interval.
 
-ONVIF events are stored separately from the video archive because they are
-easier to back up and restore independently. The UI displays them alongside
-archive intervals to make motion easier to locate.
+When you change the camera IP address in the stream settings, the DVR offers to
+[update the linked ONVIF device](https://rosteleset.github.io/SesamePortal/user-manual/en/#onvif-host-change)
+if it receives events at the old address. Choose **Update both addresses** if
+both video and events have moved. Check the other streams listed in the dialog.
+They will receive events from the new address and keep their current video URLs.
+If only the video source has changed, choose **Stream only**.
+
+The DVR stores events separately from video. The player timeline shows motion
+as it happens. The marker grows as the timeline refreshes. After a restart,
+the DVR restores the saved part of the event up to the last confirmation
+and excludes downtime.
 
 ## Agents
 
@@ -636,8 +644,11 @@ Open Monitoring → Overview. Compare the numbers of streams receiving video
 and recording with the expected counts. Open the missing recording alert,
 check the affected camera's input bitrate and inspect volumes under Storage.
 
-For transcoded streams, check frame rate, lag and GPU, NVENC and NVDEC load.
-NVENC settings allow selection of the least loaded GPU. In Debug, distinguish
+Check frame rate and lag for each transcoded stream. SesameDVR measures GPU,
+NVENC and NVDEC load while at least one stream uses NVENC to encode video.
+After the last NVENC encoder stops, these readings disappear at the next sample.
+This is expected. You can configure NVENC to select the least busy GPU.
+In Debug, distinguish
 bytes queued for deletion in the latest cycle from cumulative deleted bytes.
 
 Compare CPU, memory, disk, and network load with typical values for the same
@@ -781,6 +792,11 @@ Choose direct recording or buffer video on a local disk before upload.
 Back up local indexes and any encryption keys. The bucket alone is insufficient
 for recovery. Check uploads in **Monitoring → Storage → S3**.
 [Illustrated S3 setup](https://rosteleset.github.io/SesamePortal/user-manual/en/#s3-archive).
+
+To save a single clip to a configured S3 volume, use the
+[MP4 export API](sesame-dvr-api.en.md#flussonic-api). The source recordings
+can stay on a local disk. Set a separate retention policy for the exported
+copies in your object store.
 
 A legacy configuration without a `storage` block automatically operates as
 `SingleVolume` with the `default` volume whose root is `dvrRoot`.
@@ -1264,7 +1280,8 @@ DELETE /<camera>/whep/<session_id>
 ```
 
 `/<camera>/motion_events.json` accepts `from` and `to` as Unix seconds and
-returns only the requested motion-event interval. On initial load, the embedded
+returns only the requested motion-event interval. For ongoing motion, the event
+end time `to` and `duration` may change between requests. On initial load, the embedded
 player shows a 12-hour window around the live point and loads events only for
 the visible timeline range, avoiding a full scan of ONVIF history.
 

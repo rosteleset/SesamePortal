@@ -172,6 +172,9 @@ individual parts or all files. Allow extra time around an important event
 and check the downloaded copy. Recording gaps may shorten an export.
 The DVR logs how many missing or damaged segments it had to skip.
 
+The [API](sesame-dvr-api.en.md#flussonic-api) can save an archive clip as
+an MP4 on a configured S3 volume without sending S3 credentials in the request.
+
 With compatible versions of SesamePortal and SesameDVR, administrators can
 enable watermarking per camera. When Portal authorizes the export, the DVR
 embeds the viewer's login in the downloaded archive or timelapse MP4.
@@ -264,9 +267,12 @@ ONVIF device can be added from a selected RTSP stream: the system attempts to
 find an endpoint for that camera and asks for confirmation before writing it to
 the configuration.
 
-Motion events are stored separately from the video archive and displayed in the
-UI on the same timeline as available archive intervals. This makes it easier to
-locate moments where motion was detected.
+When the camera address changes, you can update the ONVIF address at the same
+time. Before saving, the DVR lists other streams that receive events from
+that device.
+
+The DVR stores events separately from video. The player timeline shows recordings
+and motion events together, including motion still in progress.
 
 ### Embedded Player and API
 
@@ -285,8 +291,8 @@ systems, billing platforms, CRM systems, and industry-specific applications.
 
 The overview compares actual and expected numbers of streams receiving video
 and recording. Alerts link to the affected streams or volumes. Administrators
-can track GPU, NVENC and NVDEC utilization, frame rate and lag per transcoded
-channel.
+can track frame rate and lag per transcoded stream. GPU, NVENC and NVDEC
+utilization figures are also available while NVENC is encoding video.
 
 The dashboard displays the current server state and metric history. It includes
 CPU, memory, disk, network, ingest load, stream status, process, client session,
