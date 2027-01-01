@@ -110,7 +110,7 @@ paths:
         required: false
         schema:
           type: string
-        description: Строка поиска
+        description: Поиск по названию камеры и имени потока. Только администратор может искать по адресу источника, включая IP.
       - in: query
         name: page
         required: false
@@ -156,7 +156,7 @@ paths:
         required: false
         schema:
           type: string
-        description: ID групп через запятую. Учитываются подгруппы. Параметр имеет приоритет над groupId и filter.
+        description: ID групп через запятую. Учитываются подгруппы. Параметр имеет приоритет над groupId и filter. Учитываются только доступные пользователю группы.
         example: 7,8
       responses:
         '200':
@@ -512,7 +512,7 @@ paths:
         required: false
         schema:
           type: string
-        description: Строка поиска
+        description: Поиск по названию камеры и имени потока. Только администратор может искать по адресу источника, включая IP.
       - in: query
         name: page
         required: false
@@ -2975,6 +2975,7 @@ components:
         name:
           type: string
         baseUrl:
+          description: Для воспроизведения укажите абсолютный HTTP(S)-адрес без логина, пароля, параметров запроса и фрагмента.
           type: string
           format: uri
         blocked:
@@ -3034,8 +3035,10 @@ components:
         serverSelection:
           $ref: '#/components/schemas/CameraServerSelection'
         sourceUrl:
+          description: Только для администраторов. Может содержать логин и пароль камеры.
           type: string
         groupIds:
+          description: Только в карточке камеры. Зрителям доступны только привязки к их группам и подгруппам.
           type: array
           items:
             type: integer
@@ -3125,6 +3128,7 @@ components:
           - type: boolean
           - type: 'null'
         lastSyncMessage:
+          description: Только для администраторов. Может содержать часть ответа DVR.
           anyOf:
           - type: string
           - type: 'null'
@@ -3684,6 +3688,7 @@ components:
         name:
           type: string
         baseUrl:
+          description: Для воспроизведения укажите абсолютный HTTP(S)-адрес без логина, пароля, параметров запроса и фрагмента.
           type: string
           format: uri
         blocked:
@@ -3702,6 +3707,7 @@ components:
         name:
           type: string
         baseUrl:
+          description: Для воспроизведения укажите абсолютный HTTP(S)-адрес без логина, пароля, параметров запроса и фрагмента.
           type: string
           format: uri
         blocked:

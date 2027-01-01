@@ -199,8 +199,9 @@ final class Repo
         $where = ['c.blocked = 0'];
         $join = 'LEFT JOIN dvr_servers s ON s.id = c.server_id';
 
-        if ($user['role'] !== 'admin') {
-            $accessGroupIds = self::userAccessibleGroupIds($user);
+        $admin = ($user['role'] ?? '') === 'admin';
+        $accessGroupIds = $admin ? null : self::userAccessibleGroupIds($user);
+        if ($accessGroupIds !== null) {
             if (!$accessGroupIds) {
                 $where[] = '1 = 0';
             } else {
@@ -215,7 +216,10 @@ final class Repo
             $joinParams[] = (int)$user['id'];
         } elseif (str_starts_with($filter, 'group:')) {
             $groupIds = self::groupFilterRootIds($filter);
-            $filterGroupIds = self::groupBranchIds($groupIds, true, $user['role'] === 'admin');
+            if ($accessGroupIds !== null) {
+                $groupIds = array_intersect($groupIds, $accessGroupIds);
+            }
+            $filterGroupIds = self::groupBranchIds($groupIds, true, $admin);
             $join .= ' JOIN camera_groups cg_filter ON cg_filter.camera_id = c.id';
             if (!$filterGroupIds) {
                 $where[] = '1 = 0';
@@ -223,17 +227,14 @@ final class Repo
                 $where[] = 'cg_filter.group_id IN (' . self::placeholders($filterGroupIds) . ')';
                 array_push($whereParams, ...$filterGroupIds);
             }
-            if ($user['role'] !== 'admin') {
-                $allowedGroupIds = self::userAccessibleGroupIds($user);
-                if (!$allowedGroupIds || !array_intersect($filterGroupIds, $allowedGroupIds)) {
-                    $where[] = '1 = 0';
-                }
-            }
         }
 
         $query = trim($query);
         if ($query !== '') {
-            $searchColumns = ['c.name', 'c.dvr_stream_name', 'c.source_url'];
+            $searchColumns = ['c.name', 'c.dvr_stream_name'];
+            if ($admin) {
+                $searchColumns[] = 'c.source_url';
+            }
             $where[] = '(' . implode(' OR ', array_map([DB::class, 'caseInsensitiveLike'], $searchColumns)) . ')';
             $needle = '%' . $query . '%';
             array_push($whereParams, ...array_fill(0, count($searchColumns), $needle));

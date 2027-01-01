@@ -267,7 +267,7 @@ trait VideoWallPages
         $cameraId = (int)($_GET['camera_id'] ?? 0);
         $cameras = in_array($cameraId, VideoWalls::ids($wall), true) ? VideoWalls::cameras($user, [$cameraId]) : [];
         $camera = $cameras[$cameraId] ?? null;
-        if (!$camera || empty($camera['server_url'])) {
+        if (!$camera || !self::hasPlaybackUrl($camera)) {
             http_response_code(403);
             echo Util::h(self::wt('unavailable'));
             return;

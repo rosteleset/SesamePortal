@@ -102,6 +102,17 @@ foreach (['', 'full', 'IDR', 'idr%26token%3Dinjected', 'idr&economy[]=idr'] as $
     expect(request('wall-owner', 'GET', $streamPath . '&economy=' . $invalid, null, false)[0] === 400, 'invalid economy rejected');
 }
 expect(request('wall-owner', 'GET', $streamPath . '&controller_id=bad', null, false)[0] === 400, 'invalid channel rejected');
+$setBase = $pdo->prepare('UPDATE dvr_servers SET base_url = ? WHERE id = ?');
+foreach (['https://fixture:secret@dvr.invalid', 'https://dvr.invalid/?key=secret', 'https://dvr.invalid/#secret'] as $badBase) {
+    $setBase->execute([$badBase, $serverId]);
+    $cameraId = $cameraIds[0];
+    foreach ([$streamPath => 403, "/viewer/player?id=$cameraId" => 404, "/viewer/preview?id=$cameraId" => 404,
+              "/api/portal/v1/cameras/$cameraId/playback" => 409] as $path => $expected) {
+        [$status, $body, $headers] = request('wall-owner', 'GET', $path, null, false);
+        expect($status === $expected && !str_contains($body . $headers, 'secret'), 'reject private DVR URL in ' . $path);
+    }
+}
+$setBase->execute(['https://dvr.example.invalid', $serverId]);
 $pdo->prepare('UPDATE users SET hide_archive = 1 WHERE id = ?')->execute([$users['wall-owner']['id']]);
 $hidden = request('wall-owner', 'GET', '/video-walls/view?id=' . $id, null, false)[1];
 expect(!str_contains($hidden, 'data-wall-archive-controls') && str_contains($hidden, 'data-wall-archive="0"'), 'archive hidden in wall UI');

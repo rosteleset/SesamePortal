@@ -6,6 +6,15 @@ namespace SesamePortal;
 
 trait PlaybackUrls
 {
+    // The DVR base is sent to browsers in both player links and redirects.
+    private static function hasPlaybackUrl(array $camera): bool
+    {
+        $base = parse_url((string)($camera['server_url'] ?? ''));
+        return !empty($base['host']) && in_array(strtolower($base['scheme'] ?? ''), ['http', 'https'], true)
+            && !isset($base['user']) && !isset($base['pass']) && !isset($base['query']) && !isset($base['fragment'])
+            && trim((string)($camera['dvr_stream_name'] ?? '')) !== '';
+    }
+
     private static function streamBaseUrl(array $camera): string
     {
         return rtrim($camera['server_url'], '/') . '/' . rawurlencode($camera['dvr_stream_name']);
@@ -113,7 +122,7 @@ trait PlaybackUrls
 
     private static function previewUrl(array $camera): string
     {
-        if (empty($camera['server_url']) || empty($camera['dvr_stream_name'])) {
+        if (!self::hasPlaybackUrl($camera)) {
             return '';
         }
 

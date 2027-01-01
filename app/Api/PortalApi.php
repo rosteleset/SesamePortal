@@ -297,7 +297,7 @@ trait PortalApi
             $list = Repo::accessibleCamerasPage($user, 'favorites', self::viewerSearchQuery(), (int)($_GET['page'] ?? 1), self::apiPageSize(25, 500));
             self::apiJson([
                 'cameraIds' => array_map(static fn($row) => (int)$row['id'], $list['rows']),
-                'cameras' => self::apiCameraRows($list['rows']),
+                'cameras' => self::apiCameraRows($list['rows'], $user),
                 'pagination' => self::apiPagination($list),
             ]);
             return;

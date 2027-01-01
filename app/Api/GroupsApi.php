@@ -8,7 +8,8 @@ trait GroupsApi
 {
     private static function apiGroups(array $parts): void
     {
-        $actorId = (int)self::apiRequireAdmin()['id'];
+        $actor = self::apiRequireAdmin();
+        $actorId = (int)$actor['id'];
         $method = self::apiMethod();
         $id = isset($parts[1]) ? (int)$parts[1] : 0;
 
@@ -50,7 +51,7 @@ trait GroupsApi
             return;
         }
         if (count($parts) === 3 && in_array($parts[2], ['users', 'cameras'], true)) {
-            self::apiGroupMembers($id, $parts[2], $actorId);
+            self::apiGroupMembers($id, $parts[2], $actor);
             return;
         }
         self::apiError(404, 'not_found', 'Unknown groups endpoint');
@@ -109,8 +110,9 @@ trait GroupsApi
         return array_keys($ids);
     }
 
-    private static function apiGroupMembers(int $groupId, string $resource, int $actorId): void
+    private static function apiGroupMembers(int $groupId, string $resource, array $actor): void
     {
+        $actorId = (int)$actor['id'];
         $group = self::rowById('portal_groups', $groupId);
         if (!$group) {
             self::apiError(404, 'not_found', 'Group not found');
@@ -125,7 +127,7 @@ trait GroupsApi
         $inputSnakeKey = $isUsers ? 'user_ids' : 'camera_ids';
 
         if ($method === 'GET') {
-            self::apiJson(self::apiGroupMembersPayload($group, $resource));
+            self::apiJson(self::apiGroupMembersPayload($group, $resource, $actor));
             return;
         }
 
@@ -162,14 +164,14 @@ trait GroupsApi
                 }
             }
 
-            self::apiJson(self::apiGroupMembersPayload(self::rowById('portal_groups', $groupId), $resource));
+            self::apiJson(self::apiGroupMembersPayload(self::rowById('portal_groups', $groupId), $resource, $actor));
             return;
         }
 
         self::apiError(405, 'method_not_allowed', 'Method is not allowed');
     }
 
-    private static function apiGroupMembersPayload(?array $group, string $resource): array
+    private static function apiGroupMembersPayload(?array $group, string $resource, array $actor): array
     {
         $isUsers = $resource === 'users';
         $linkTable = $isUsers ? 'user_groups' : 'camera_groups';
@@ -181,7 +183,7 @@ trait GroupsApi
         $memberRows = self::rowsByIds($targetTable, $ids);
         $rows = $isUsers
             ? array_map(static fn(array $row): array => self::apiUserRow($row, false, true), $memberRows)
-            : self::apiCameraRows($memberRows);
+            : self::apiCameraRows($memberRows, $actor);
 
         return [
             'group' => self::apiGroupRow($group, true),

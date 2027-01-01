@@ -71,6 +71,70 @@ class PortalAccounts(unittest.TestCase):
             self.assertEqual(response.status, status, (method, path))
             return json.load(response)
 
+    def test_camera_fields_and_search_follow_the_authenticated_role(self):
+        self.api("POST", "/servers", {"name": "DVR", "baseUrl": "https://dvr.invalid"}, status=201)
+        for group in ({"name": "Site"}, {"name": "Floor", "parentGroupId": 1},
+                      {"name": "Private"}, {"name": "Empty"}):
+            self.api("POST", "/groups", group, status=201)
+        self.api("POST", "/users", {"login": "viewer", "password": "abcdef", "groupIds": [1, 4]}, status=201)
+        token = self.api("POST", "/users/2/static-token")["token"]
+        source = "rtsp://fixture-user:fixture-pass@192.0.2.77/private-path"
+        message = "DVR response with fixture-diagnostic and " + source
+        camera = {"displayName": "North Gate", "dvrStreamName": "entry01", "serverId": 1,
+                  "sourceUrl": source, "skipSync": True, "groupIds": [2, 3], "latitude": 51, "longitude": 3}
+        created = self.api("POST", "/cameras", camera, status=201)["camera"]
+        self.assertEqual(created["sourceUrl"], source)
+        self.db.execute("UPDATE cameras SET last_sync_message=?, last_sync_ok=0 WHERE id=1", (message,))
+        self.db.commit()
+        self.api("PUT", "/favorites/1")
+        self.api("PUT", "/favorites/1", token=token, cookie=False)
+        for path in ("/cameras", "/cameras?scope=accessible", "/favorites", "/groups/2/cameras"):
+            item = self.api("GET", path)["cameras"][0]
+            self.assertEqual((item["sourceUrl"], item["lastSyncMessage"]), (source, message))
+        self.assertCountEqual(self.api("GET", "/cameras/1")["camera"]["groupIds"], [2, 3])
+        self.assertEqual(self.api("GET", "/cameras?scope=accessible&q=192.0.2.77")["pagination"]["total"], 1)
+        self.assertIn("North Gate", self.page("/?q=192.0.2.77"))
+
+        def check_viewer(**auth):
+            for path in ("/cameras", "/cameras?scope=accessible", "/cameras?groupId=1",
+                         "/cameras?filter=favorites", "/favorites", "/cameras/1", "/cameras/entry01"):
+                with self.subTest(path=path):
+                    result = self.api("GET", path, **auth)
+                    if "camera" in result:
+                        item = result["camera"]
+                        self.assertEqual(item["groupIds"], [2])
+                    else:
+                        item, = result["cameras"]
+                    self.assertNotIn("sourceUrl", item)
+                    self.assertNotIn("lastSyncMessage", item)
+                    self.assertNotIn("fixture-", json.dumps(result))
+                    self.assertEqual(item["dvrStreamName"], "entry01")
+                    self.assertIs(item["lastSyncOk"], False)
+                    self.assertTrue(item["archiveEnabled"])
+            for path in ("/cameras", "/favorites"):
+                for term in ("192.0.2.77", "fixture-user", "fixture-pass", "private-path", "fixture-diagnostic"):
+                    result = self.api("GET", path + "?q=" + term, **auth)
+                    self.assertEqual((result["pagination"]["total"], result["cameras"]), (0, []))
+                for term in ("north", "ENTRY01"):
+                    self.assertEqual(self.api("GET", path + "?q=" + term, **auth)["pagination"]["total"], 1)
+            self.assertFalse(self.api("GET", "/cameras?groupIds=3,4", **auth)["cameras"])
+            self.api("GET", "/groups/3/cameras", status=403, **auth)
+            playback = self.api("GET", "/cameras/1/playback", **auth)
+            self.assertIn("https://dvr.invalid/entry01/", playback["urls"]["hls"])
+            self.assertNotIn("fixture-", json.dumps(playback))
+
+        check_viewer(token=token, cookie=False)
+        check_viewer(token=token)  # The viewer token takes precedence over the admin cookie.
+        self.browser = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        self.page("/login", login="viewer", password="abcdef")
+        check_viewer()
+        for path in ("/", "/viewer/map"):
+            page = self.page(path + "?lang=ru&q=ENTRY01")
+            self.assertIn("North Gate", page)
+            self.assertIn('placeholder="Название или поток"', page)
+            self.assertNotIn("fixture-", page)
+            self.assertNotIn("North Gate", self.page(path + "?q=192.0.2.77"))
+
     def test_device_setup_requires_current_admin_and_trusted_dvr(self):
         self.admin("installer", "abcdef")
         token = self.api("POST", "/users/2/static-token")["token"]

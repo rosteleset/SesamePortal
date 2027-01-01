@@ -24,8 +24,8 @@ trait ViewerPages
         $favorites = Repo::favoritesMap((int)$user['id']);
 
         $title = $mode === 'map' ? self::t('nav.map', 'Карта') : self::t('nav.mosaic', 'Список');
-        self::layout($title, function () use ($mode, $groups, $filter, $searchQuery, $cameras, $favorites, $cameraPager, $cols, $previewRefresh) {
-            self::filters($mode, $groups, $filter, $searchQuery, $cols);
+        self::layout($title, function () use ($mode, $groups, $filter, $searchQuery, $cameras, $favorites, $cameraPager, $cols, $previewRefresh, $user) {
+            self::filters($mode, $groups, $filter, $searchQuery, $cols, $user['role'] === 'admin');
             if ($mode === 'map') {
                 self::map($cameras, $favorites);
             } else {
@@ -127,7 +127,7 @@ trait ViewerPages
         );
         $stmt->execute([$cameraId]);
         $camera = $stmt->fetch();
-        if (!$camera) {
+        if (!$camera || !self::hasPlaybackUrl($camera)) {
             http_response_code(404);
             echo 'Camera not found';
             return;
@@ -189,7 +189,7 @@ trait ViewerPages
         );
         $stmt->execute([$cameraId]);
         $camera = $stmt->fetch();
-        if (!$camera || empty($camera['server_url']) || empty($camera['dvr_stream_name'])) {
+        if (!$camera || !self::hasPlaybackUrl($camera)) {
             http_response_code(404);
             echo 'Preview not found';
             return;
@@ -230,7 +230,7 @@ trait ViewerPages
         Util::redirect($_SERVER['HTTP_REFERER'] ?? '/');
     }
 
-    private static function filters(string $mode, array $groups, string $filter, string $searchQuery, int $cols = 3): void
+    private static function filters(string $mode, array $groups, string $filter, string $searchQuery, int $cols, bool $admin): void
     {
         $base = $mode === 'map' ? '/viewer/map' : '/';
         $url = static function (array $params = []) use ($base): string {
@@ -257,7 +257,10 @@ trait ViewerPages
         self::groupTreeFilter($groups, $filter, function (int $groupId) use ($url, $viewParams, $queryParam): string {
             return $url($viewParams(['filter' => 'group:' . $groupId, ...$queryParam]));
         });
-        echo '<input class="camera-search-input" name="q" value="' . Util::h($searchQuery) . '" placeholder="' . Util::h(self::t('filter.cameraSearchPlaceholder', 'Название, поток или IP')) . '">';
+        $placeholder = $admin
+            ? self::t('filter.cameraSearchPlaceholder', 'Название, поток или IP')
+            : self::t('filter.viewerSearchPlaceholder', 'Название или поток');
+        echo '<input class="camera-search-input" name="q" value="' . Util::h($searchQuery) . '" placeholder="' . Util::h($placeholder) . '">';
         echo '<a class="camera-search-clear" href="' . Util::h($clearHref) . '" title="' . Util::h(self::t('filter.clearSearch', 'Сбросить поиск')) . '" aria-label="' . Util::h(self::t('filter.clearSearch', 'Сбросить поиск')) . '">&times;<span class="sr-only">' . Util::h(self::t('filter.clearSearch', 'Сбросить поиск')) . '</span></a>';
         echo '<button class="group-filter-submit">' . self::t('action.find', 'Найти') . '</button>';
         echo '</form>';

@@ -110,7 +110,7 @@ paths:
         required: false
         schema:
           type: string
-        description: Search text
+        description: Search camera and stream names. Only administrators can search the source URL, including its IP address.
       - in: query
         name: page
         required: false
@@ -156,7 +156,7 @@ paths:
         required: false
         schema:
           type: string
-        description: Comma-separated group IDs including descendants. Overrides groupId and filter.
+        description: Comma-separated group IDs including descendants. Overrides groupId and filter. Only accessible groups are included.
         example: 7,8
       responses:
         '200':
@@ -512,7 +512,7 @@ paths:
         required: false
         schema:
           type: string
-        description: Search text
+        description: Search camera and stream names. Only administrators can search the source URL, including its IP address.
       - in: query
         name: page
         required: false
@@ -2974,6 +2974,7 @@ components:
         name:
           type: string
         baseUrl:
+          description: Playback requires an absolute HTTP(S) URL without credentials, a query string or a fragment.
           type: string
           format: uri
         blocked:
@@ -3033,8 +3034,10 @@ components:
         serverSelection:
           $ref: '#/components/schemas/CameraServerSelection'
         sourceUrl:
+          description: Only returned to administrators. May contain camera credentials.
           type: string
         groupIds:
+          description: Camera details only. Viewers receive only the memberships they can access.
           type: array
           items:
             type: integer
@@ -3124,6 +3127,7 @@ components:
           - type: boolean
           - type: 'null'
         lastSyncMessage:
+          description: Only returned to administrators. May include part of the DVR response.
           anyOf:
           - type: string
           - type: 'null'
@@ -3683,6 +3687,7 @@ components:
         name:
           type: string
         baseUrl:
+          description: Playback requires an absolute HTTP(S) URL without credentials, a query string or a fragment.
           type: string
           format: uri
         blocked:
@@ -3701,6 +3706,7 @@ components:
         name:
           type: string
         baseUrl:
+          description: Playback requires an absolute HTTP(S) URL without credentials, a query string or a fragment.
           type: string
           format: uri
         blocked:

@@ -1096,6 +1096,25 @@ final class I18n
         }
 
         foreach ([
+            'ru' => 'Название или поток',
+            'en' => 'Camera or stream name',
+            'de' => 'Kamera oder Stream',
+            'fr' => 'Caméra ou flux',
+            'es' => 'Cámara o flujo',
+            'it' => 'Telecamera o flusso',
+            'pt' => 'Câmara ou fluxo',
+            'bg' => 'Камера или поток',
+            'pl' => 'Kamera lub strumień',
+            'zh' => '摄像机或流名称',
+            'ja' => 'カメラ名またはストリーム名',
+            'ko' => '카메라 또는 스트림 이름',
+            'ar' => 'اسم الكاميرا أو البث',
+            'hy' => 'Տեսախցիկի կամ հոսքի անունը',
+        ] as $locale => $label) {
+            $messages[$locale]['filter.viewerSearchPlaceholder'] = $label;
+        }
+
+        foreach ([
             'de' => 'Suche zurücksetzen',
             'fr' => 'Effacer la recherche',
             'es' => 'Borrar búsqueda',

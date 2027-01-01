@@ -55,11 +55,13 @@ Save the **numeric Portal camera ID** (`133`). The DVR stream has its own name (
 
 | `GET /cameras` parameter | What to select |
 | --- | --- |
-| `q` | Search by camera name, stream name or part of the source URL. The search is case insensitive. |
+| `q` | Search by camera or stream name, ignoring case. Only administrators can search the source URL, including its IP address. |
 | `filter` | Use `all`, `favorites` or `group:7`. A numeric group ID also works. Groups include their subgroups. |
 | `groupId` | One group. Overrides `filter`. Aliases are `groupID` and `group_id`. |
 | `groupIds` | Cameras in any listed group or subgroup, for example `7,9`. Overrides `groupId`. Aliases are `groupIDs` and `group_ids`. |
 | `page`, `pageSize` | Pages start at 1. The default is 25 cameras per page, up to 500. |
+
+Only administrators receive `sourceUrl` and `lastSyncMessage` in camera lists, camera details and favorites. Portal omits both fields for viewers. Viewers can check `streamUnavailable` and `lastSyncOk` for stream and sync status. Favorites use the same search rules. Group filters consider only groups the caller can access.
 
 The full administrator list (`filter=all` without `scope=accessible` or group filters) also supports `server_id` (DVR ID or `none`), `mode` (`managed`, `read_only`), `archive` (`on`, `off`) and `sync` (`ok`, `bad`, `empty`, `readonly`). For example, `GET /cameras?server_id=1&mode=managed&archive=on&sync=bad` finds managed cameras on DVR 1 with recording enabled and a failed sync. Sort with `sort` (`name`, `stream`, `server`, `mode`, `archive`, `retention`, `sync`, `updated`, `created`) and `dir` (`asc`, `desc`).
 
@@ -161,7 +163,7 @@ Changes require `admin`. In the following examples, `ADMIN_TOKEN` is the static 
 | `POST` | `/servers/{id}/devices/{action}` | Bind a device, check its status or manage Iris PINs. |
 | `DELETE` | `/servers/{id}` | Remove the server from Portal. Review its camera assignments first. |
 
-Example `POST /servers` body. Supply the DVR management token from a secure store. The `baseUrl` must be reachable by Portal and viewers.
+Example `POST /servers` body. Supply the DVR management token from a secure store. The `baseUrl` must be reachable by Portal and viewers. Playback requires an absolute HTTP(S) URL without credentials, a query string or a fragment.
 
 ```json
 {
@@ -227,7 +229,7 @@ On `archive_failed` the DVR may already have created a stream with recording ena
 | Method | Path | Result |
 | --- | --- | --- |
 | `GET` | `/cameras` | [List and filters](#apiportalv1cameras). |
-| `GET` | `/cameras/{camera}` | The `camera` object with `groupIds`. Viewers can read cameras they can access. |
+| `GET` | `/cameras/{camera}` | The `camera` object. The `groupIds` array includes only groups the viewer can access. Administrators see all memberships. |
 | `GET` | `/cameras/{id}/playback` | Playback URLs. Requires a numeric ID. |
 | `POST` | `/cameras` | Create a camera record. Returns `201`, `camera` and `sync`. |
 | `PATCH`, `PUT` | `/cameras/{camera}` | Update the supplied fields. Returns `200`, `camera` and `sync`. |

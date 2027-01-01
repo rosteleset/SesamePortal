@@ -27,12 +27,12 @@ trait CamerasApi
                 } else {
                     $list = Repo::accessibleCamerasPage($user, $filter, self::viewerSearchQuery(), (int)($_GET['page'] ?? 1), self::apiPageSize(25, 500));
                 }
-                self::apiJson(['cameras' => self::apiCameraRows($list['rows']), 'pagination' => self::apiPagination($list)]);
+                self::apiJson(['cameras' => self::apiCameraRows($list['rows'], $user), 'pagination' => self::apiPagination($list)]);
                 return;
             }
             if ($method === 'POST') {
-                $actorId = (int)self::apiRequireAdmin()['id'];
-                self::apiSaveCamera(0, self::apiInput(preserveNestedObjects: true), $actorId);
+                $actor = self::apiRequireAdmin();
+                self::apiSaveCamera(0, self::apiInput(preserveNestedObjects: true), $actor);
                 return;
             }
         }
@@ -46,12 +46,12 @@ trait CamerasApi
                     self::apiError(404, 'not_found', 'Camera not found');
                     return;
                 }
-                self::apiJson(['camera' => self::apiCameraRow($camera, true)]);
+                self::apiJson(['camera' => self::apiCameraRow($camera, $user, detailed: true)]);
                 return;
             }
-            $actorId = (int)self::apiRequireAdmin()['id'];
+            $actor = self::apiRequireAdmin();
             if ($method === 'PATCH' || $method === 'PUT') {
-                self::apiSaveCamera($id, self::apiInput(preserveNestedObjects: true), $actorId);
+                self::apiSaveCamera($id, self::apiInput(preserveNestedObjects: true), $actor);
                 return;
             }
             if ($method === 'DELETE') {
@@ -67,7 +67,7 @@ trait CamerasApi
                 }
                 DB::pdo()->prepare('DELETE FROM camera_groups WHERE camera_id=?')->execute([$id]);
                 DB::pdo()->prepare('DELETE FROM cameras WHERE id=?')->execute([$id]);
-                Audit::logForUser($actorId, 'camera.delete', 'camera_id=' . $id . ' dvr=' . ($purge ? 'yes' : 'no'));
+                Audit::logForUser((int)$actor['id'], 'camera.delete', 'camera_id=' . $id . ' dvr=' . ($purge ? 'yes' : 'no'));
                 self::apiJson(['ok' => true, 'dvr' => $dvrResult]);
                 return;
             }
@@ -89,10 +89,7 @@ trait CamerasApi
             return;
         }
 
-        $base = parse_url((string)$camera['server_url']);
-        if (empty($base['host']) || !in_array(strtolower($base['scheme'] ?? ''), ['http', 'https'], true)
-            || isset($base['user']) || isset($base['query']) || isset($base['fragment'])
-            || $camera['server_blocked'] || trim((string)$camera['dvr_stream_name']) === '') {
+        if ($camera['server_blocked'] || !self::hasPlaybackUrl($camera)) {
             self::apiError(409, 'playback_unavailable', 'The camera has no active DVR playback URL');
             return;
         }
@@ -156,8 +153,9 @@ trait CamerasApi
         return array_values(array_unique($ids));
     }
 
-    private static function apiSaveCamera(int $id, array $input, int $actorId): void
+    private static function apiSaveCamera(int $id, array $input, array $actor): void
     {
+        $actorId = (int)$actor['id'];
         $current = $id > 0 ? Repo::camera($id) : null;
         if ($id > 0 && !$current) {
             self::apiError(404, 'not_found', 'Camera not found');
@@ -343,7 +341,7 @@ trait CamerasApi
             $sync = $syncRequested ? DvrClient::syncCamera($id, $changes) : ['ok' => true, 'message' => 'sync skipped'];
         }
         Audit::logForUser($actorId, 'camera.save', $name . ' mode=' . $controlMode . ' sync=' . ($sync['message'] ?? ''));
-        self::apiJson(['camera' => self::apiCameraRow(self::apiCameraById($id), true), 'sync' => $sync], $current ? 200 : 201);
+        self::apiJson(['camera' => self::apiCameraRow(self::apiCameraById($id), $actor, detailed: true), 'sync' => $sync], $current ? 200 : 201);
     }
 
     private static function apiCameraNameExists(?array $existing): void
@@ -404,16 +402,16 @@ trait CamerasApi
         return $stmt->fetch() ?: null;
     }
 
-    private static function apiCameraRows(array $cameras): array
+    private static function apiCameraRows(array $cameras, array $user): array
     {
         $streamUnavailableByServer = self::mapStreamUnavailableByServer($cameras);
         return array_map(
-            static fn(array $camera): array => self::apiCameraRow($camera, false, $streamUnavailableByServer),
+            static fn(array $camera): array => self::apiCameraRow($camera, $user, streamUnavailableByServer: $streamUnavailableByServer),
             $cameras
         );
     }
 
-    private static function apiCameraRow(?array $camera, bool $detailed = false, ?array $streamUnavailableByServer = null): array
+    private static function apiCameraRow(?array $camera, array $user, bool $detailed = false, ?array $streamUnavailableByServer = null): array
     {
         if (!$camera) {
             return [];
@@ -425,7 +423,6 @@ trait CamerasApi
             'id' => (int)$camera['id'],
             'name' => (string)$camera['name'],
             'displayName' => (string)$camera['name'],
-            'sourceUrl' => (string)($camera['source_url'] ?? ''),
             'serverId' => $camera['server_id'] !== null ? (int)$camera['server_id'] : null,
             'serverName' => $camera['server_name'] ?? null,
             'serverSelection' => (string)($camera['server_selection'] ?? 'manual'),
@@ -454,12 +451,18 @@ trait CamerasApi
             'streamUnavailable' => $streamUnavailable,
             'lastSyncAt' => $camera['last_sync_at'] ?? null,
             'lastSyncOk' => $camera['last_sync_ok'] === null ? null : (int)$camera['last_sync_ok'] === 1,
-            'lastSyncMessage' => $camera['last_sync_message'] ?? null,
             'createdAt' => $camera['created_at'] ?? null,
             'updatedAt' => $camera['updated_at'] ?? null,
         ];
+        $admin = ($user['role'] ?? '') === 'admin';
+        if ($admin) {
+            // DVR sync responses can echo the source URL and its credentials.
+            $row['sourceUrl'] = (string)($camera['source_url'] ?? '');
+            $row['lastSyncMessage'] = $camera['last_sync_message'] ?? null;
+        }
         if ($detailed) {
-            $row['groupIds'] = self::linkedIds('camera_groups', 'camera_id', (int)$camera['id'], 'group_id');
+            $ids = self::linkedIds('camera_groups', 'camera_id', (int)$camera['id'], 'group_id');
+            $row['groupIds'] = $admin ? $ids : array_values(array_intersect($ids, Repo::userAccessibleGroupIds($user)));
         }
         return $row;
     }
