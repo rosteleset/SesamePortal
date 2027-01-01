@@ -56,8 +56,8 @@ class PortalAccounts(unittest.TestCase):
         with self.browser.open(self.base + path, data=data, timeout=5) as response:
             return response.read().decode()
 
-    def api(self, method, path, body=None, *, token=None, cookie=True, status=200):
-        headers = {"Content-Type": "application/json"}
+    def api(self, method, path, body=None, *, token=None, cookie=True, status=200, content_type="application/json"):
+        headers = {"Content-Type": content_type}
         if token:
             headers["Authorization"] = "Bearer " + token
         request = urllib.request.Request(self.base + "/api/portal/v1" + path, method=method, headers=headers,
@@ -70,6 +70,35 @@ class PortalAccounts(unittest.TestCase):
         with response:
             self.assertEqual(response.status, status, (method, path))
             return json.load(response)
+
+    def test_device_setup_requires_current_admin_and_trusted_dvr(self):
+        self.admin("installer", "abcdef")
+        token = self.api("POST", "/users/2/static-token")["token"]
+        for auth in ({}, {"token": token, "cookie": False}):
+            self.assertEqual(set(self.api("GET", "/servers", **auth)), {"servers", "pagination"})
+        # A server without a token must fail locally before any network request.
+        self.api("POST", "/servers", {"name": "DVR", "baseUrl": "https://dvr.invalid"}, status=201)
+        route = "/servers/1/devices/status"
+        body = {"provider": "sesame", "mac": "02:00:00:00:00:02"}
+        for auth in ({}, {"token": token, "cookie": False}, {"content_type": "application/json; charset=UTF-8"}):
+            failure = self.api("POST", route, body, status=422, **auth)
+            self.assertEqual(failure["error"]["code"], "no_credential")
+        self.api("POST", route, body, cookie=False, status=401)
+        self.api("POST", route.replace("/1/", "/1x/"), body, status=404)
+        self.api("POST", "/servers/1/devices/stream", body, status=404)
+        camera = {"device": body, "serverId": 1, "displayName": "Gate"}
+        self.api("POST", "/cameras", camera, content_type="text/plain", status=415)
+        for extra in ({"sourceUrl": "rtsp://localhost"}, {"skipSync": True}, {"serverSelection": "auto"},
+                      {"device": []}, {"groupIds": [789]}, {"archiveEnabled": 0}, {"displayName": None}):
+            self.api("POST", "/cameras", {**camera, **extra}, status=422)
+        failure = self.api("POST", "/cameras", camera, status=422)
+        self.assertEqual(failure["error"]["code"], "no_credential")
+        self.assertEqual(self.api("GET", "/cameras")["cameras"], [])
+        for mime in ("text/plain", "application/x-www-form-urlencoded", "multipart/form-data; boundary=fixture",
+                     "text/plain; x=application/json", "application/json,text/plain", ""):
+            self.api("POST", route, body, content_type=mime, status=415)
+        for invalid in ([], "bad", {"mac": "a" * 16384}):
+            self.api("POST", route, invalid, status=400)
 
     def test_audit_uses_authenticated_actor(self):
         self.admin("integration", "abcdef")

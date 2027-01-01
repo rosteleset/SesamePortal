@@ -425,6 +425,28 @@ final class DvrClient
             : 'Management token is not configured';
     }
 
+    public static function cameraSetup(int $serverId, int $actorId): CameraSetup
+    {
+        // Keep the same trusted endpoint and management credential for preflight and write.
+        $server = Repo::server($serverId);
+        if (!$server || (int)$server['blocked'] !== 0) {
+            throw new CameraSetupError('server_unavailable', 403);
+        }
+        $base = rtrim($server['base_url'], '/');
+        $url = parse_url($base);
+        if (strtolower($url['scheme'] ?? '') !== 'https' || empty($url['host'])
+            || array_intersect(['pass', 'user', 'fragment', 'query'], array_keys($url))) {
+            throw new CameraSetupError('https_required', 422);
+        }
+        $token = Crypto::decrypt($server['management_token_enc'] ?? null);
+        if (!$token || preg_match('/[[:cntrl:]]/', $token)) {
+            throw new CameraSetupError('no_credential', 422);
+        }
+        $request = static fn(string $method, string $path, ?array $payload) =>
+            self::request($method, $base . $path, $token, $payload, 25);
+        return new CameraSetup($request, $serverId, $actorId, $base);
+    }
+
     private static function apiRequest(int $serverId, string $method, string $path, ?array $payload = null, int $timeout = 12): array
     {
         $server = Repo::server($serverId);

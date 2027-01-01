@@ -158,6 +158,7 @@ Changes require `admin`. In the following examples, `ADMIN_TOKEN` is the static 
 | `PATCH`, `PUT` | `/servers/{id}` | Change the supplied fields. Returns `server`. |
 | `POST` | `/servers/{id}/check` | Test access to the DVR version endpoint. Check `ok` and `message`. |
 | `POST` | `/servers/{id}/refresh` | Refresh version, status and streams. Returns `ok`, `message` and, when available, `metrics`. |
+| `POST` | `/servers/{id}/devices/{action}` | Bind a device, check its status or manage Iris PINs. |
 | `DELETE` | `/servers/{id}` | Remove the server from Portal. Review its camera assignments first. |
 
 Example `POST /servers` body. Supply the DVR management token from a secure store. The `baseUrl` must be reachable by Portal and viewers.
@@ -172,6 +173,54 @@ Example `POST /servers` body. Supply the DVR management token from a secure stor
 ```
 
 Save `server.id`. The `hasManagementToken` flag indicates whether a token is configured. When updating a server, omit `managementToken` to keep it. An empty string clears the token.
+
+#### Connect a device to a DVR
+
+Select an unblocked HTTPS DVR with a management token from the standard `GET /servers` response. Send `POST /servers/{id}/devices/{action}` with `Content-Type: application/json`. The path identifies the DVR. The session or static token identifies the administrator. Send only the fields required by the action (up to 16 KiB). Other media types return `415`.
+
+Example LinkAPI assignment request
+
+```http
+POST /api/portal/v1/servers/1/devices/bind
+Content-Type: application/json
+Authorization: Bearer <PORTAL_TOKEN>
+
+{"provider":"sesame","mac":"02:00:00:00:00:02"}
+```
+
+| Action | Parameters and result |
+| --- | --- |
+| `status` | Send `provider` and a device identifier. Returns `state`, the number of linked `streams` and free `channels` with `number` and `path`. |
+| `bind` | Confirm the assignment when `absent`. After `pending`, poll `status`. |
+| `iris` | Send a 32-character lowercase hexadecimal `requestId`. Returns `pinId`, state and, for new QR codes, `dvrId` and `pin`. Wi-Fi credentials stay on the phone. |
+| `pin-status` and `pin-revoke` | Send `pinId`. A `used` PIN returns the MAC for `flussonic` status checks. |
+
+For `sesame`, `ipeye`, `flussonic`, `umeye` and `larga` provide `mac` such as `02:00:00:00:00:02`. For `umeye` also provide numeric `vendorId`. Flussonic binding accepts a 16-digit hexadecimal `cameraId` instead of a MAC and returns `mac`. For `dahua` send `deviceId` and, on binding, the device `username`, `password` and optional `peerIp`.
+
+For `dahua`, `status` may include `registerPort` with the Auto Register TCP port configured on the DVR. When using NAT, verify the external address and port reachable from the camera.
+
+#### Adding a connected camera
+
+Once `status` returns `online`, submit a single `POST /cameras` request. Portal validates the DVR, name and groups, creates the stream through the device API, configures recording and saves the camera in the selected groups. The `201` response contains `camera` with its ID and `sync.ok=true`. No import is needed.
+
+```http
+POST /api/portal/v1/cameras
+Content-Type: application/json
+
+{
+  "serverId": 1,
+  "displayName": "Entrance",
+  "dvrStreamName": "entrance-01",
+  "groupIds": [12],
+  "archiveEnabled": true,
+  "retentionDays": "7d",
+  "device": {"provider": "sesame", "mac": "02:00:00:00:00:02"}
+}
+```
+
+This variant requires `serverId`, a `device` object and at least one of `displayName` or `dvrStreamName`. The example shows all other allowed top-level fields. By default no groups are assigned and recording is enabled for 7 days. Use a positive number of up to six digits followed by `d`, `h` or `m`. Portal selects `read_only` because the DVR owns the agent route and credentials. In `device` send the same `provider` and identifiers as for `status`. Choose an available `channel` from `status` for `dahua` and `ipeye`. All providers except `sesame` and `dahua` require `source` in the form `rtsp://127.0.0.1:554/path`, optionally with encoded credentials before the address. Management tokens remain on the server.
+
+On `archive_failed` the DVR may already have created a stream with recording enabled even if you requested no recording. Check recording on the DVR. Retry with the same names and device. Portal can resume a confirmed creation if the source matches. An unrelated stream with the same name returns `409`. On `check_status` check both the DVR and the Portal camera list first.
 
 ### Linking and updating cameras
 
@@ -583,6 +632,7 @@ The index includes full paths. The authorization callback is called by SesameDVR
 | `/api/portal/v1/servers/{id}` | GET, PATCH, PUT, DELETE | [/api/portal/v1/servers](#apiportalv1servers) |
 | `/api/portal/v1/servers/{id}/check` | POST | [/api/portal/v1/servers](#apiportalv1servers) |
 | `/api/portal/v1/servers/{id}/refresh` | POST | [/api/portal/v1/servers](#apiportalv1servers) |
+| `/api/portal/v1/servers/{id}/devices/{action}` | POST | [/api/portal/v1/servers](#apiportalv1servers) |
 | `/api/portal/v1/users` | GET, POST | [/api/portal/v1/users](#apiportalv1users) |
 | `/api/portal/v1/users/{id}` | GET, PATCH, PUT, DELETE | [/api/portal/v1/users](#apiportalv1users) |
 | `/api/portal/v1/users/{id}/static-token` | POST, DELETE | [Static tokens](#static-tokens) |

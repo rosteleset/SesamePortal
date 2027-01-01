@@ -58,6 +58,15 @@ trait PortalApi
         return strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
     }
 
+    private static function apiRequireDeviceJson(): void
+    {
+        // Cookie sessions must not accept cross-origin form submissions.
+        $type = (string)($_SERVER['CONTENT_TYPE'] ?? '');
+        if (!preg_match('~\A[ \t]*application/json(?:[ \t]*;[ \t]*charset[ \t]*=[ \t]*(?:utf-8|"utf-8"))?[ \t]*\z~i', $type)) {
+            self::apiError(415, 'unsupported_media_type', 'Expected application/json');
+        }
+    }
+
     private static function apiInput(bool $preserveNestedObjects = false): array
     {
         $raw = file_get_contents('php://input') ?: '';

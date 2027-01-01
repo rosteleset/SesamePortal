@@ -163,6 +163,24 @@ trait CamerasApi
             self::apiError(404, 'not_found', 'Camera not found');
             return;
         }
+        $device = null;
+        if (array_key_exists('device', $input)) {
+            self::apiRequireDeviceJson();
+            if ($id !== 0 || !($input['device'] instanceof \stdClass)
+                || !is_int($input['serverId'] ?? null) || $input['serverId'] < 1
+                || array_diff(array_keys($input), ['device', 'serverId', 'displayName', 'dvrStreamName',
+                    'groupIds', 'archiveEnabled', 'retentionDays'])
+                || (array_key_exists('displayName', $input) && !is_string($input['displayName']))
+                || (array_key_exists('dvrStreamName', $input) && !is_string($input['dvrStreamName']))
+                || (array_key_exists('archiveEnabled', $input) && !is_bool($input['archiveEnabled']))
+                || (array_key_exists('retentionDays', $input) && (!is_string($input['retentionDays'])
+                    || !preg_match('/^[1-9][0-9]{0,5}[dhm]$/D', $input['retentionDays'])))) {
+                self::apiError(422, 'validation_failed', 'Invalid device camera parameters');
+            }
+            $device = (array)$input['device'];
+            // The DVR owns the agent route and credentials, as for imported streams.
+            $input['dvrControlMode'] = 'read_only';
+        }
         $controlMode = self::cameraControlMode($input['dvrControlMode'] ?? $input['dvr_control_mode'] ?? ($current['dvr_control_mode'] ?? 'managed'));
         if ($controlMode === null) {
             self::apiError(422, 'validation_failed', 'dvrControlMode must be managed or read_only');
@@ -259,6 +277,25 @@ trait CamerasApi
             self::apiValidateExistingIds('groupIds', 'portal_groups', $groupIds);
         }
         $pdo = DB::pdo();
+        if ($device !== null) {
+            // Serialize assignments on this DVR without holding a SQL transaction across network calls.
+            $lock = fopen(Config::stateDir() . "/device-camera-$serverId.lock", 'c+');
+            if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
+                self::apiError(409, 'setup_busy', 'Another assignment is in progress');
+            }
+            $duplicate = $pdo->prepare('SELECT id FROM cameras WHERE server_id=? AND dvr_stream_name=? LIMIT 1');
+            $duplicate->execute([$serverId, $stream]);
+            if ($duplicate->fetchColumn() || self::cameraByName($name)) {
+                self::apiError(409, 'camera_exists', 'Camera or stream is already in Portal');
+            }
+            try {
+                DvrClient::cameraSetup($serverId, $actorId)->createCameraStream(
+                    $device, $stream, $name, $input['archiveEnabled'] ?? true, $input['retentionDays'] ?? '7d'
+                );
+            } catch (CameraSetupError $error) {
+                self::apiError($error->getCode(), $error->getMessage(), 'Device camera setup failed');
+            }
+        }
         $pdo->beginTransaction();
         try {
             if ($id > 0) {
@@ -273,6 +310,10 @@ trait CamerasApi
             }
             if ($groupIds !== null) {
                 self::replaceLinks('camera_groups', 'camera_id', $id, 'group_id', $groupIds);
+            }
+            if ($device !== null) {
+                $pdo->prepare('UPDATE cameras SET last_sync_at=?, last_sync_ok=1, last_sync_message=? WHERE id=?')
+                    ->execute([Util::now(), 'Device stream configured', $id]);
             }
             $pdo->commit();
         } catch (\Throwable $error) {
@@ -295,7 +336,12 @@ trait CamerasApi
                 DvrClient::cameraSettingsPatch($current, $saved), array_flip(['sourceType', 'source', 'push'])
             ));
         }
-        $sync = $syncRequested ? DvrClient::syncCamera($id, $changes) : ['ok' => true, 'message' => 'sync skipped'];
+        if ($device !== null) {
+            unlink(CameraSetup::receipt($serverId, $stream));
+            $sync = ['ok' => true, 'message' => 'Device stream configured'];
+        } else {
+            $sync = $syncRequested ? DvrClient::syncCamera($id, $changes) : ['ok' => true, 'message' => 'sync skipped'];
+        }
         Audit::logForUser($actorId, 'camera.save', $name . ' mode=' . $controlMode . ' sync=' . ($sync['message'] ?? ''));
         self::apiJson(['camera' => self::apiCameraRow(self::apiCameraById($id), true), 'sync' => $sync], $current ? 200 : 201);
     }

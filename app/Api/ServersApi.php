@@ -27,6 +27,26 @@ trait ServersApi
             self::apiError(404, 'not_found', 'Server not found');
             return;
         }
+        if (count($parts) === 4 && $parts[1] === (string)$id && $parts[2] === 'devices' && $method === 'POST') {
+            if (!in_array($parts[3], ['status', 'bind', 'iris', 'pin-status', 'pin-revoke'], true)) {
+                self::apiError(404, 'not_found', 'Unknown device action');
+            }
+            self::apiRequireDeviceJson();
+            $raw = file_get_contents('php://input', false, null, 0, 16385);
+            if ($raw === false || strlen($raw) > 16384) {
+                self::apiError(400, 'invalid_input', 'Camera setup body too large');
+            }
+            $body = json_decode($raw, true);
+            if (!is_array($body) || array_is_list($body)) {
+                self::apiError(400, 'invalid_input', 'Expected a JSON object');
+            }
+            try {
+                self::apiJson(DvrClient::cameraSetup($id, $actorId)->run($parts[3], $body));
+            } catch (CameraSetupError $error) {
+                self::apiError($error->getCode(), $error->getMessage(), 'Camera setup failed');
+            }
+            return;
+        }
         if (count($parts) === 2) {
             if ($method === 'GET') {
                 $server = Repo::server($id);

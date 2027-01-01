@@ -158,6 +158,7 @@ if (player.searchParams.get("dvr") === "true") {
 | `PATCH`, `PUT` | `/servers/{id}` | Изменить переданные поля. Возвращает `server`. |
 | `POST` | `/servers/{id}/check` | Проверить доступность API версии DVR. Проверяйте `ok` и `message`. |
 | `POST` | `/servers/{id}/refresh` | Обновить версию, состояние и список потоков. Ответ содержит `ok`, `message` и при наличии `metrics`. |
+| `POST` | `/servers/{id}/devices/{action}` | Привязать устройство, проверить статус или управлять PIN для Iris. |
 | `DELETE` | `/servers/{id}` | Удалить сервер из Portal. Предварительно проверьте привязки камер. |
 
 Пример тела `POST /servers`. Подставьте токен управления DVR из защищённого хранилища. Адрес `baseUrl` должен быть доступен порталу и зрителям.
@@ -172,6 +173,54 @@ if (player.searchParams.get("dvr") === "true") {
 ```
 
 Сохраните `server.id`. Поле `hasManagementToken` сообщает, настроен ли токен. При обновлении пропустите `managementToken`, чтобы оставить прежнее значение. Пустая строка удалит токен.
+
+#### Подключение устройства к DVR
+
+Администратор выбирает DVR из обычного ответа `GET /servers`. Для привязки нужен незаблокированный DVR с HTTPS и токеном управления. Отправьте `POST /servers/{id}/devices/{action}` с `Content-Type: application/json`. Укажите DVR только в пути. Портал определяет администратора по сеансу или статическому токену. В теле передавайте только поля выбранного действия (до 16 КиБ). При другом типе содержимого портал возвращает `415`.
+
+Пример запроса на привязку камеры LinkAPI
+
+```http
+POST /api/portal/v1/servers/1/devices/bind
+Content-Type: application/json
+Authorization: Bearer <PORTAL_TOKEN>
+
+{"provider":"sesame","mac":"02:00:00:00:00:02"}
+```
+
+| Действие | Параметры и результат |
+| --- | --- |
+| `status` | Передайте `provider` и идентификатор. Возвращает `state`, число связанных потоков `streams` и список свободных `channels` с номером `number` и путём `path`. |
+| `bind` | При `absent` подтвердите привязку. Ответ `pending` требует повторной проверки `status`. |
+| `iris` | Передайте `requestId` из 32 строчных шестнадцатеричных цифр. Ответ содержит `pinId`, состояние и для нового QR поля `dvrId` и `pin`. Данные Wi-Fi остаются на телефоне. |
+| `pin-status` и `pin-revoke` | Передайте `pinId`. При `used` получите MAC камеры для проверки `flussonic`. |
+
+Для `sesame`, `ipeye`, `flussonic`, `umeye` и `larga` передайте `mac` в виде `02:00:00:00:00:02`. Для `umeye` нужен также числовой `vendorId`. При привязке `flussonic` можно заменить MAC шестнадцатеричным `cameraId` из 16 знаков. Ответ вернёт `mac`. Для `dahua` укажите `deviceId`, а при привязке также `username` и `password` устройства и при необходимости `peerIp`.
+
+Для `dahua` ответ `status` может включать `registerPort` с настроенным на DVR TCP-портом Auto Register. При наличии NAT проверьте внешний адрес и порт со стороны камеры.
+
+#### Добавление подключённой камеры
+
+Когда `status` вернёт `online`, отправьте один запрос `POST /cameras`. Портал проверит DVR, имя и группы, создаст поток через API устройства, применит параметры записи и сохранит камеру в выбранных группах. Ответ `201` содержит `camera` с её ID и `sync.ok=true`. Отдельный импорт не нужен.
+
+```http
+POST /api/portal/v1/cameras
+Content-Type: application/json
+
+{
+  "serverId": 1,
+  "displayName": "Entrance",
+  "dvrStreamName": "entrance-01",
+  "groupIds": [12],
+  "archiveEnabled": true,
+  "retentionDays": "7d",
+  "device": {"provider": "sesame", "mac": "02:00:00:00:00:02"}
+}
+```
+
+В этом варианте обязательны `serverId`, объект `device` и хотя бы одно из полей `displayName` и `dvrStreamName`. Остальные допустимые поля показаны в примере. По умолчанию группы не назначены, запись включена на 7 дней. Срок задаётся положительным числом до шести цифр с суффиксом `d`, `h` или `m`. Портал устанавливает `read_only`, поскольку маршрутом и учётными данными агента управляет DVR. В `device` передайте те же `provider` и идентификаторы, что для `status`. Для `dahua` и `ipeye` выберите свободный `channel` из ответа `status`. Для всех протоколов кроме `sesame` и `dahua` нужен `source` вида `rtsp://127.0.0.1:554/path`, при необходимости с закодированными учётными данными перед адресом. Токен управления хранится на портале.
+
+При `archive_failed` поток уже может быть создан с включённой записью, даже если запрошено её отключение. Проверьте запись на DVR. Повторите тот же запрос с прежними именами и устройством. Портал продолжит подтверждённую операцию при совпадении источника. Чужой одноимённый поток вернёт `409`. При `check_status` сначала проверьте состояние на DVR и наличие камеры на портале.
 
 ### Привязка и изменение камеры
 
@@ -583,6 +632,7 @@ Portal проверяет пользователя, ограничения се�
 | `/api/portal/v1/servers/{id}` | GET, PATCH, PUT, DELETE | [/api/portal/v1/servers](#apiportalv1servers) |
 | `/api/portal/v1/servers/{id}/check` | POST | [/api/portal/v1/servers](#apiportalv1servers) |
 | `/api/portal/v1/servers/{id}/refresh` | POST | [/api/portal/v1/servers](#apiportalv1servers) |
+| `/api/portal/v1/servers/{id}/devices/{action}` | POST | [/api/portal/v1/servers](#apiportalv1servers) |
 | `/api/portal/v1/users` | GET, POST | [/api/portal/v1/users](#apiportalv1users) |
 | `/api/portal/v1/users/{id}` | GET, PATCH, PUT, DELETE | [/api/portal/v1/users](#apiportalv1users) |
 | `/api/portal/v1/users/{id}/static-token` | POST, DELETE | [Статический токен](#статический-токен) |

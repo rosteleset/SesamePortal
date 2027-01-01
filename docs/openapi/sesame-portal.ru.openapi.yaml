@@ -201,6 +201,8 @@ paths:
       - BrowserSession: []
       description: Укажите displayName или dvrStreamName. По умолчанию действует режим managed, для которого нужен непустой sourceUrl. Для существующего потока выберите read_only.
         Если запрошена синхронизация, проверьте sync.ok и sync.message даже при успешном HTTP-ответе.
+        Для подключённого устройства укажите serverId и device. Портал создаёт поток, настраивает архив
+        и сохраняет камеру с группами в режиме read_only. Отдельный импорт не нужен.
       requestBody:
         required: true
         content:
@@ -240,6 +242,18 @@ paths:
           $ref: '#/components/responses/HTTP409'
         '422':
           $ref: '#/components/responses/HTTP422'
+        '415':
+          description: Требуется application/json
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortalError'
+        '502':
+          description: DVR
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortalError'
   /api/portal/v1/cameras/{camera}:
     get:
       tags:
@@ -2481,6 +2495,126 @@ paths:
           $ref: '#/components/responses/HTTP403'
         '404':
           $ref: '#/components/responses/HTTP404'
+  /api/portal/v1/servers/{id}/devices/{action}:
+    post:
+      tags:
+      - Серверы DVR
+      summary: Привязать устройство, проверить статус или управлять PIN для Iris.
+      operationId: setupDevice
+      description: >-
+        Нужны права администратора и DVR с HTTPS и токеном управления. Только JSON до 16 КиБ.
+        Для status и bind укажите provider и mac. Для umeye добавьте vendorId.
+        Для dahua используйте deviceId вместо mac и при bind добавьте username и password.
+        Только при bind для flussonic можно заменить mac на cameraId.
+        Для iris укажите только requestId, для pin-status и pin-revoke только pinId.
+        После перехода в online создайте камеру через POST /cameras с объектом device.
+      security:
+      - PortalToken: []
+      - PortalHeader: []
+      - ApiHeader: []
+      - BrowserSession: []
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema: {type: integer, minimum: 1}
+      - in: path
+        name: action
+        required: true
+        schema:
+          type: string
+          enum: [status, bind, iris, pin-status, pin-revoke]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                provider: {type: string, enum: [sesame, ipeye, flussonic, umeye, dahua, larga]}
+                mac: {type: string, pattern: '^[0-9A-F][02468ACE](:[0-9A-F]{2}){5}$'}
+                vendorId: {type: integer, minimum: 0, maximum: 4294967295}
+                cameraId: {type: string, pattern: '^[a-fA-F0-9]{16}$'}
+                deviceId: {type: string, pattern: '^[a-zA-Z0-9][a-zA-Z0-9_-]{0,30}$'}
+                username: {type: string, minLength: 1, maxLength: 63, writeOnly: true}
+                password: {type: string, minLength: 1, maxLength: 63, writeOnly: true}
+                peerIp: {type: string, format: ipv4}
+                requestId: {type: string, pattern: '^[a-f0-9]{32}$'}
+                pinId: {type: string, pattern: '^[a-f0-9]{32}$'}
+              oneOf:
+              - required: [requestId]
+                maxProperties: 1
+              - required: [pinId]
+                maxProperties: 1
+              - required: [provider]
+                not:
+                  anyOf:
+                  - required: [requestId]
+                  - required: [pinId]
+                oneOf:
+                - required: [deviceId]
+                  properties:
+                    provider: {const: dahua}
+                - required: [mac, vendorId]
+                  properties:
+                    provider: {const: umeye}
+                - required: [cameraId]
+                  properties:
+                    provider: {const: flussonic}
+                - required: [mac]
+                  properties:
+                    provider: {enum: [sesame, ipeye, flussonic, larga]}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [state]
+                properties:
+                  state:
+                    type: string
+                    enum: [online, absent, disabled, assigned, pending, conflict, gateway_off, auth_error, connecting, used, revoked]
+                  registerPort: {type: integer, minimum: 1024, maximum: 65535}
+                  streams: {type: integer}
+                  channels:
+                    type: array
+                    items:
+                      type: object
+                      required: [number, path]
+                      properties:
+                        number: {type: integer}
+                        path: {type: string}
+                  pinId: {type: string}
+                  dvrId: {type: string}
+                  pin: {type: string, pattern: '^[0-9]{8}$'}
+                  mac: {type: [string, 'null']}
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '415':
+          description: Требуется application/json
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortalError'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '502':
+          description: DVR
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortalError'
   /api/portal/v1/servers/{id}/refresh:
     post:
       tags:
@@ -3003,11 +3137,56 @@ components:
           - type: string
           - type: 'null'
     NewCamera:
-      description: По умолчанию действует режим managed, для которого нужен адрес источника. Режим read_only связывает камеру с существующим потоком.
+      description: Для устройства в состоянии online передайте device. По умолчанию действует режим managed, для которого нужен адрес источника. Режим read_only связывает камеру с существующим потоком.
       oneOf:
       - $ref: '#/components/schemas/ManagedCamera'
       - $ref: '#/components/schemas/ReadOnlyCamera'
+      - $ref: '#/components/schemas/DeviceCamera'
+    DeviceCamera:
+      type: object
+      additionalProperties: false
+      required: [serverId, device]
+      anyOf:
+      - required: [displayName]
+      - required: [dvrStreamName]
+      properties:
+        serverId: {type: integer, minimum: 1}
+        displayName: {type: string, minLength: 1, maxLength: 256}
+        dvrStreamName: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'}
+        groupIds:
+          type: array
+          items: {type: integer, minimum: 1}
+        archiveEnabled: {type: boolean, default: true}
+        retentionDays: {type: string, pattern: '^[1-9][0-9]{0,5}[dhm]$', default: 7d}
+        device:
+          type: object
+          additionalProperties: false
+          required: [provider]
+          properties:
+            provider: {type: string, enum: [sesame, ipeye, flussonic, umeye, dahua, larga]}
+            mac: {type: string, pattern: '^[0-9A-F][02468ACE](:[0-9A-F]{2}){5}$'}
+            vendorId: {type: integer, minimum: 0, maximum: 4294967295}
+            deviceId: {type: string, pattern: '^[a-zA-Z0-9][a-zA-Z0-9_-]{0,30}$'}
+            channel: {type: integer, minimum: 1, maximum: 256}
+            source: {type: string, maxLength: 4096, writeOnly: true, pattern: '^rtsp://(?:[^/@\s\x00-\x1f\x7f]+@)?127\.0\.0\.1:554/[^\s\x00-\x1f\x7f]*$'}
+          oneOf:
+          - properties: {provider: {const: sesame}}
+            required: [mac]
+            maxProperties: 2
+          - properties: {provider: {enum: [flussonic, larga]}}
+            required: [mac, source]
+            maxProperties: 3
+          - properties: {provider: {const: dahua}}
+            required: [deviceId, channel]
+            maxProperties: 3
+          - properties: {provider: {const: umeye}}
+            required: [mac, vendorId, source]
+            maxProperties: 4
+          - properties: {provider: {const: ipeye}}
+            required: [mac, channel, source]
+            maxProperties: 4
     ManagedCamera:
+      not: {required: [device]}
       allOf:
       - $ref: '#/components/schemas/CameraInput'
       - type: object
@@ -3022,6 +3201,7 @@ components:
             type: string
             pattern: '\S'
     ReadOnlyCamera:
+      not: {required: [device]}
       allOf:
       - $ref: '#/components/schemas/CameraInput'
       - type: object
